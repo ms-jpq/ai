@@ -159,6 +159,22 @@ paths:
           resource.close()
   ```
 
+- Use `contextlib.closing()` around generators that own and yield from resources.
+
+  ```python
+  def rows() -> Generator[T, None]:
+      resource = acquire()
+      try:
+          ...
+      finally:
+          dispose(resource)
+
+  with closing(rows()) as rs:
+      for row in rs:
+          ...
+          break
+  ```
+
 - Use `getLogger()` instead of `print`.
 
 - Call `getLogger()` inline at each site.
