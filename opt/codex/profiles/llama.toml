@@ -1,6 +1,6 @@
 #:schema https://developers.openai.com/codex/config-schema.json
 
-model          = "llama/ggml-org/Qwen3.8-27B-GGUF:Q4_K_M"
+model          = "llama/qwen-chat"
 model_provider = "llama"
 
 [model_providers.llama]
