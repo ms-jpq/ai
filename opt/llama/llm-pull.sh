@@ -19,6 +19,7 @@ CURL=(
   --no-buffer
   --json @-
   --header "X-Api-Key: $LLAMA_API_KEY"
+  --header "Authorization: Bearer $LLAMA_API_KEY"
   --no-fail
   --fail-with-body
   -- "https://litellm.$MCP_DOMAIN/models"
