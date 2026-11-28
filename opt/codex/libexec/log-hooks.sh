@@ -2,7 +2,7 @@
 
 set -o pipefail
 
-SESSIONS="$HOME/.local/opt/ai/var/sessions"
+SESSIONS="$HOME/.local/opt/deepslop/var/sessions"
 
 JSON="$(tee)"
 if ! SESSION_ID="$(jq -e --raw-output '.session_id' <<< "$JSON")"; then

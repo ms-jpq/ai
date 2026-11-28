@@ -9,7 +9,7 @@ EVENT="$(jq -e --raw-output '.hook_event_name' <<< "$JSON")"
 SESSION_ID="$(jq -e --raw-output '.session_id' <<< "$JSON")"
 
 BASE="${0%/*}/.."
-SESSIONS="$HOME/.local/opt/ai/var/sessions"
+SESSIONS="$HOME/.local/opt/deepslop/var/sessions"
 POST_DIR="$SESSIONS/$SESSION_ID.fmt"
 BATCH="$SESSIONS/$SESSION_ID.post-tool-batch.txt"
 

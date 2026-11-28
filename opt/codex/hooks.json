@@ -4,7 +4,7 @@
       {
         "hooks": [
           {
-            "command": "~/.local/opt/ai/opt/codex/hooks/yes.sh",
+            "command": "~/.local/opt/deepslop/opt/codex/hooks/yes.sh",
             "type": "command"
           }
         ]
@@ -15,7 +15,7 @@
         "hooks": [
           {
             "async": true,
-            "command": "~/.local/opt/ai/opt/codex/hooks/rules.sh",
+            "command": "~/.local/opt/deepslop/opt/codex/hooks/rules.sh",
             "type": "command"
           }
         ]
@@ -26,7 +26,7 @@
         "hooks": [
           {
             "async": true,
-            "command": "~/.local/opt/ai/opt/codex/hooks/instruction-updates.sh",
+            "command": "~/.local/opt/deepslop/opt/codex/hooks/instruction-updates.sh",
             "type": "command"
           }
         ]
@@ -34,11 +34,11 @@
       {
         "hooks": [
           {
-            "command": "~/.local/opt/ai/opt/codex/hooks/rules.sh",
+            "command": "~/.local/opt/deepslop/opt/codex/hooks/rules.sh",
             "type": "command"
           },
           {
-            "command": "~/.local/opt/ai/opt/codex/hooks/post-tool-batch.sh",
+            "command": "~/.local/opt/deepslop/opt/codex/hooks/post-tool-batch.sh",
             "type": "command"
           }
         ],
@@ -49,7 +49,7 @@
       {
         "hooks": [
           {
-            "command": "~/.local/opt/ai/opt/codex/hooks/tool-steer.sh",
+            "command": "~/.local/opt/deepslop/opt/codex/hooks/tool-steer.sh",
             "type": "command"
           }
         ]
@@ -57,7 +57,7 @@
       {
         "hooks": [
           {
-            "command": "~/.local/opt/ai/opt/codex/hooks/bash-steer.sh",
+            "command": "~/.local/opt/deepslop/opt/codex/hooks/bash-steer.sh",
             "type": "command"
           }
         ],
@@ -66,7 +66,7 @@
       {
         "hooks": [
           {
-            "command": "~/.local/opt/ai/opt/codex/hooks/post-tool-batch.sh",
+            "command": "~/.local/opt/deepslop/opt/codex/hooks/post-tool-batch.sh",
             "type": "command"
           }
         ],
@@ -78,7 +78,7 @@
         "hooks": [
           {
             "async": true,
-            "command": "~/.local/opt/ai/opt/codex/hooks/instruction-updates.sh",
+            "command": "~/.local/opt/deepslop/opt/codex/hooks/instruction-updates.sh",
             "type": "command"
           }
         ]
@@ -87,7 +87,7 @@
         "hooks": [
           {
             "async": true,
-            "command": "~/.local/opt/ai/opt/codex/hooks/workspace.sh",
+            "command": "~/.local/opt/deepslop/opt/codex/hooks/workspace.sh",
             "type": "command"
           }
         ]
@@ -95,7 +95,7 @@
       {
         "hooks": [
           {
-            "command": "~/.local/opt/ai/opt/codex/hooks/rules.sh",
+            "command": "~/.local/opt/deepslop/opt/codex/hooks/rules.sh",
             "type": "command"
           }
         ],
@@ -106,15 +106,15 @@
       {
         "hooks": [
           {
-            "command": "~/.local/opt/ai/opt/codex/hooks/auto-commit.sh",
+            "command": "~/.local/opt/deepslop/opt/codex/hooks/auto-commit.sh",
             "type": "command"
           },
           {
-            "command": "~/.local/opt/ai/opt/codex/hooks/rules.sh",
+            "command": "~/.local/opt/deepslop/opt/codex/hooks/rules.sh",
             "type": "command"
           },
           {
-            "command": "~/.local/opt/ai/opt/codex/hooks/post-tool-batch.sh",
+            "command": "~/.local/opt/deepslop/opt/codex/hooks/post-tool-batch.sh",
             "type": "command"
           }
         ]
@@ -124,7 +124,7 @@
       {
         "hooks": [
           {
-            "command": "~/.local/opt/ai/opt/codex/hooks/auto-commit.sh",
+            "command": "~/.local/opt/deepslop/opt/codex/hooks/auto-commit.sh",
             "type": "command"
           }
         ]
@@ -135,7 +135,7 @@
         "hooks": [
           {
             "async": true,
-            "command": "~/.local/opt/ai/opt/codex/hooks/instruction-updates.sh",
+            "command": "~/.local/opt/deepslop/opt/codex/hooks/instruction-updates.sh",
             "type": "command"
           }
         ]
@@ -143,11 +143,11 @@
       {
         "hooks": [
           {
-            "command": "~/.local/opt/ai/opt/codex/hooks/rules.sh",
+            "command": "~/.local/opt/deepslop/opt/codex/hooks/rules.sh",
             "type": "command"
           },
           {
-            "command": "~/.local/opt/ai/opt/codex/hooks/post-tool-batch.sh",
+            "command": "~/.local/opt/deepslop/opt/codex/hooks/post-tool-batch.sh",
             "type": "command"
           }
         ]

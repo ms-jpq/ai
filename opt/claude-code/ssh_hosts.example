@@ -1,2 +1,2 @@
 Host *
-  RemoteForward /root/.local/opt/ai/var/claude.notify.sock ${HOME}/.local/opt/ai/var/claude.notify.sock
+  RemoteForward /root/.local/opt/deepslop/var/claude.notify.sock ${HOME}/.local/opt/deepslop/var/claude.notify.sock

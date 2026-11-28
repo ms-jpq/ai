@@ -11,7 +11,7 @@ SESSION_ID="$(jq -e --raw-output '.session_id' <<< "$JSON")"
 BASE="$(realpath -- "${0%/*}/..")"
 PARSE_PATHS="$BASE/libexec/frontmatter-path.sed"
 
-SESSIONS="$HOME/.local/opt/ai/var/sessions"
+SESSIONS="$HOME/.local/opt/deepslop/var/sessions"
 SENTINELS="$SESSIONS/$SESSION_ID.rules"
 COUNTER="$SESSIONS/$SESSION_ID.turn"
 RESET=(rm -fr -- "$SENTINELS" "$COUNTER")

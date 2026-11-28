@@ -7,7 +7,7 @@ JSON="$(tee)"
 EVENT="$(jq -e --raw-output '.hook_event_name' <<< "$JSON")"
 SESSION_ID="$(jq -e --raw-output '.session_id' <<< "$JSON")"
 BASE="$(realpath -- "${0%/*}/..")"
-SESSIONS="$HOME/.local/opt/ai/var/sessions"
+SESSIONS="$HOME/.local/opt/deepslop/var/sessions"
 STATE="$SESSIONS/$SESSION_ID.instructions"
 CHECKED="$STATE/checked"
 

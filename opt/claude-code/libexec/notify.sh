@@ -3,7 +3,7 @@
 set -Eeu -o pipefail
 shopt -s dotglob nullglob extglob globstar
 
-SOCK=~/.local/opt/ai/var/claude.notify.sock
+SOCK=~/.local/opt/deepslop/var/claude.notify.sock
 
 if [[ -t 0 ]]; then
   mkdir -p -- "${SOCK%/*}"

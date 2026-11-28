@@ -26,7 +26,7 @@
         "hooks": [
           {
             "asyncRewake": true,
-            "command": "~/.local/opt/ai/opt/claude-code/hooks/event-bus.sh",
+            "command": "~/.local/opt/deepslop/opt/claude-code/hooks/event-bus.sh",
             "type": "command"
           }
         ],
@@ -38,7 +38,7 @@
         "hooks": [
           {
             "async": true,
-            "command": "~/.local/opt/ai/opt/claude-code/hooks/notification.sh",
+            "command": "~/.local/opt/deepslop/opt/claude-code/hooks/notification.sh",
             "type": "command"
           }
         ]
@@ -47,7 +47,7 @@
         "hooks": [
           {
             "async": true,
-            "command": "~/.local/opt/ai/opt/claude-code/hooks/workspace.sh",
+            "command": "~/.local/opt/deepslop/opt/claude-code/hooks/workspace.sh",
             "type": "command"
           }
         ],
@@ -58,7 +58,7 @@
       {
         "hooks": [
           {
-            "command": "~/.local/opt/ai/opt/claude-code/hooks/yes.sh",
+            "command": "~/.local/opt/deepslop/opt/claude-code/hooks/yes.sh",
             "type": "command"
           }
         ]
@@ -68,11 +68,11 @@
       {
         "hooks": [
           {
-            "command": "~/.local/opt/ai/opt/claude-code/hooks/local-instruction-updates.sh",
+            "command": "~/.local/opt/deepslop/opt/claude-code/hooks/local-instruction-updates.sh",
             "type": "command"
           },
           {
-            "command": "~/.local/opt/ai/opt/claude-code/hooks/run-post.sh",
+            "command": "~/.local/opt/deepslop/opt/claude-code/hooks/run-post.sh",
             "type": "command"
           }
         ]
@@ -83,7 +83,7 @@
         "hooks": [
           {
             "async": true,
-            "command": "~/.local/opt/ai/opt/claude-code/hooks/workspace.sh",
+            "command": "~/.local/opt/deepslop/opt/claude-code/hooks/workspace.sh",
             "type": "command"
           }
         ]
@@ -94,7 +94,7 @@
         "hooks": [
           {
             "async": true,
-            "command": "~/.local/opt/ai/opt/claude-code/hooks/workspace.sh",
+            "command": "~/.local/opt/deepslop/opt/claude-code/hooks/workspace.sh",
             "type": "command"
           }
         ]
@@ -104,7 +104,7 @@
       {
         "hooks": [
           {
-            "command": "~/.local/opt/ai/opt/claude-code/hooks/tool-steer.sh",
+            "command": "~/.local/opt/deepslop/opt/claude-code/hooks/tool-steer.sh",
             "type": "command"
           }
         ]
@@ -113,7 +113,7 @@
         "hooks": [
           {
             "async": true,
-            "command": "~/.local/opt/ai/opt/claude-code/hooks/workspace.sh",
+            "command": "~/.local/opt/deepslop/opt/claude-code/hooks/workspace.sh",
             "type": "command"
           }
         ]
@@ -121,7 +121,7 @@
       {
         "hooks": [
           {
-            "command": "~/.local/opt/ai/opt/claude-code/hooks/bash-steer.sh",
+            "command": "~/.local/opt/deepslop/opt/claude-code/hooks/bash-steer.sh",
             "type": "command"
           }
         ],
@@ -132,7 +132,7 @@
       {
         "hooks": [
           {
-            "command": "~/.local/opt/ai/opt/claude-code/hooks/s6.sh",
+            "command": "~/.local/opt/deepslop/opt/claude-code/hooks/s6.sh",
             "type": "command"
           }
         ]
@@ -143,7 +143,7 @@
         "hooks": [
           {
             "async": true,
-            "command": "~/.local/opt/ai/opt/claude-code/hooks/s6.sh",
+            "command": "~/.local/opt/deepslop/opt/claude-code/hooks/s6.sh",
             "type": "command"
           }
         ],
@@ -152,17 +152,17 @@
       {
         "hooks": [
           {
-            "command": "~/.local/opt/ai/opt/claude-code/hooks/local-instruction-updates.sh",
+            "command": "~/.local/opt/deepslop/opt/claude-code/hooks/local-instruction-updates.sh",
             "type": "command"
           },
           {
             "asyncRewake": true,
-            "command": "~/.local/opt/ai/opt/claude-code/hooks/event-bus.sh",
+            "command": "~/.local/opt/deepslop/opt/claude-code/hooks/event-bus.sh",
             "type": "command"
           },
           {
             "async": true,
-            "command": "~/.local/opt/ai/opt/claude-code/hooks/workspace.sh",
+            "command": "~/.local/opt/deepslop/opt/claude-code/hooks/workspace.sh",
             "type": "command"
           }
         ]
@@ -172,16 +172,16 @@
       {
         "hooks": [
           {
-            "command": "~/.local/opt/ai/opt/claude-code/hooks/workspace.sh",
+            "command": "~/.local/opt/deepslop/opt/claude-code/hooks/workspace.sh",
             "type": "command"
           },
           {
-            "command": "~/.local/opt/ai/opt/claude-code/hooks/auto-commit.sh",
+            "command": "~/.local/opt/deepslop/opt/claude-code/hooks/auto-commit.sh",
             "type": "command"
           },
           {
             "async": true,
-            "command": "~/.local/opt/ai/opt/claude-code/hooks/notification.sh",
+            "command": "~/.local/opt/deepslop/opt/claude-code/hooks/notification.sh",
             "type": "command"
           }
         ]
@@ -191,16 +191,16 @@
       {
         "hooks": [
           {
-            "command": "~/.local/opt/ai/opt/claude-code/hooks/workspace.sh",
+            "command": "~/.local/opt/deepslop/opt/claude-code/hooks/workspace.sh",
             "type": "command"
           },
           {
-            "command": "~/.local/opt/ai/opt/claude-code/hooks/auto-commit.sh",
+            "command": "~/.local/opt/deepslop/opt/claude-code/hooks/auto-commit.sh",
             "type": "command"
           },
           {
             "async": true,
-            "command": "~/.local/opt/ai/opt/claude-code/hooks/notification.sh",
+            "command": "~/.local/opt/deepslop/opt/claude-code/hooks/notification.sh",
             "type": "command"
           }
         ]
@@ -210,12 +210,12 @@
       {
         "hooks": [
           {
-            "command": "~/.local/opt/ai/opt/claude-code/hooks/local-instruction-updates.sh",
+            "command": "~/.local/opt/deepslop/opt/claude-code/hooks/local-instruction-updates.sh",
             "type": "command"
           },
           {
             "async": true,
-            "command": "~/.local/opt/ai/opt/claude-code/hooks/workspace.sh",
+            "command": "~/.local/opt/deepslop/opt/claude-code/hooks/workspace.sh",
             "type": "command"
           }
         ]
@@ -225,7 +225,7 @@
       {
         "hooks": [
           {
-            "command": "~/.local/opt/ai/opt/claude-code/hooks/workspace.sh",
+            "command": "~/.local/opt/deepslop/opt/claude-code/hooks/workspace.sh",
             "type": "command"
           }
         ]
@@ -235,7 +235,7 @@
       {
         "hooks": [
           {
-            "command": "~/.local/opt/ai/opt/claude-code/hooks/workspace.sh",
+            "command": "~/.local/opt/deepslop/opt/claude-code/hooks/workspace.sh",
             "type": "command"
           }
         ]
@@ -291,11 +291,11 @@
     ]
   },
   "statusLine": {
-    "command": "CC_MODE=main ~/.local/opt/ai/opt/claude-code/hooks/statusline.sh",
+    "command": "CC_MODE=main ~/.local/opt/deepslop/opt/claude-code/hooks/statusline.sh",
     "type": "command"
   },
   "subagentStatusLine": {
-    "command": "CC_MODE=agent ~/.local/opt/ai/opt/claude-code/hooks/statusline.sh",
+    "command": "CC_MODE=agent ~/.local/opt/deepslop/opt/claude-code/hooks/statusline.sh",
     "type": "command"
   },
   "teammateMode": "tmux",
