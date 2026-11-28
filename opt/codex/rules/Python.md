@@ -159,7 +159,7 @@ paths:
           resource.close()
   ```
 
-- Use `contextlib.closing()` around generators that own and yield from resources.
+- Use `contextlib.closing()` around generators that own and yield from resources, for deterministic cleanup.
 
   ```python
   def rows() -> Generator[T, None]:
