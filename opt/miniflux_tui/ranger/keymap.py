@@ -1,0 +1,62 @@
+from curses import (
+    KEY_DOWN,
+    KEY_ENTER,
+    KEY_LEFT,
+    KEY_NPAGE,
+    KEY_PPAGE,
+    KEY_RIGHT,
+    KEY_UP,
+)
+from enum import Enum, auto
+
+
+class Action(Enum):
+    QUIT = auto()
+    BACK = auto()
+    OPEN = auto()
+    OPEN_LINK = auto()
+    OPEN_MINIFLUX = auto()
+    OPEN_COMMENTS = auto()
+    DOWN = auto()
+    UP = auto()
+    PAGE_DOWN = auto()
+    PAGE_UP = auto()
+    QUARTER_DOWN = auto()
+    QUARTER_UP = auto()
+    TOP = auto()
+    BOTTOM = auto()
+    VISUAL = auto()
+    CANCEL = auto()
+    READ_NEXT = auto()
+    TOGGLE_READ = auto()
+
+
+_KEYS = {
+    Action.QUIT: (ord("q"),),
+    Action.BACK: (ord("h"), KEY_LEFT),
+    Action.OPEN: (ord("l"), KEY_RIGHT, ord("\n"), ord("\r"), KEY_ENTER),
+    Action.OPEN_LINK: (ord("o"),),
+    Action.OPEN_MINIFLUX: (ord("O"),),
+    Action.OPEN_COMMENTS: (ord("c"),),
+    Action.DOWN: (ord("j"), KEY_DOWN),
+    Action.UP: (ord("k"), KEY_UP),
+    Action.PAGE_DOWN: (KEY_NPAGE, ord("}")),
+    Action.PAGE_UP: (KEY_PPAGE, ord("{")),
+    Action.QUARTER_DOWN: (ord("d"),),
+    Action.QUARTER_UP: (ord("u"),),
+    Action.TOP: (ord("g"),),
+    Action.BOTTOM: (ord("G"),),
+    Action.VISUAL: (ord("v"),),
+    Action.CANCEL: (ord("\x1b"),),
+    Action.READ_NEXT: (ord("n"),),
+    Action.TOGGLE_READ: (ord(" "),),
+}
+
+BINDINGS = {key: action for action, keys in _KEYS.items() for key in keys}
+
+
+def resolve(code: int, *, prefix: bool) -> tuple[Action | None, bool]:
+    action = BINDINGS.get(code)
+    if action == Action.TOP and not prefix:
+        return None, True
+    return action, False
