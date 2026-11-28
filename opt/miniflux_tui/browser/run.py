@@ -8,23 +8,21 @@ from asyncio import (
     get_running_loop,
     to_thread,
 )
-from collections.abc import AsyncIterator
 from contextlib import aclosing
 from curses import resizeterm, window
 from http.client import HTTPException
+from pathlib import Path
 from webbrowser import Error as BrowserError
 from webbrowser import open_new_tab
 
 from ..api import endpoints
 from ..api.client import Client, connect
-from ..api.data import Category, Entry, Feed
+from ..api.data import Entry
 from ..ranger.events import Event, Key, Resize, events
-from ..ranger.keymap import BINDINGS, Action, resolve
-from . import nav
-from .repr import FRAME_INTERVAL, render
+from . import bookmark, nav, resume, spinner
+from .keymap import BINDINGS, Action, resolve
+from .repr import render
 from .state import (
-    BATCH_SIZE,
-    Folder,
     State,
     View,
     append_page,
@@ -42,46 +40,40 @@ from .state import (
 _ERRORS = (AssertionError, OSError, HTTPException, ValueError)
 
 
-async def _fetch(
-    folder: Folder, *, connection: Client
-) -> AsyncIterator[tuple[Folder | Entry, ...]]:
-    source = folder.source
-    assert source is not None
-    nodes: tuple[Category, ...] | tuple[Feed, ...]
-
-    match source:
-        case "categories":
-            nodes = await endpoints.categories(connection)
-        case Category(id=category_id):
-            nodes = await endpoints.feeds(connection, category_id=category_id)
-        case _:
-            resource = (
-                f"/v1/feeds/{source.id}/entries"
-                if isinstance(source, Feed)
-                else "/v1/entries"
-            )
-            async for items in endpoints.entries(
-                connection,
-                resource=resource,
-                statuses=(
-                    ("unread", "read")
-                    if source == "all"
-                    else ("read",) if source == "history" else ("unread",)
-                ),
-                limit=BATCH_SIZE,
-            ):
-                yield items
-            return
-
-    yield tuple(map(nav.folder, nodes))
-
-
-async def _interact(screen: window, *, connection: Client) -> None:
+async def _interact(
+    screen: window, *, connection: Client, bookmark_file: Path | None = None
+) -> None:
     state = initialize(nav.catalog())
+    pages: resume.Pages = {}
+    last_saved: bookmark.Bookmark | None = None
+    resume_failed = False
+    if bookmark_file is not None:
+        try:
+            last_saved = bookmark.read(bookmark_file)
+            if last_saved is not None:
+                render(screen, state=set_message(state, message="↩ …"))
+                state, pages = await resume.restore(last_saved, connection=connection)
+        except _ERRORS as error:
+            state = set_message(state, message=f"⚠ ↩ {error}")
+            resume_failed = True
+
+    def checkpoint() -> None:
+        nonlocal state, last_saved, bookmark_file
+        if bookmark_file is None or resume_failed:
+            return
+        saved = bookmark.capture(state)
+        if saved != last_saved:
+            try:
+                bookmark.write(bookmark_file, bookmark=saved)
+            except OSError as error:
+                state = set_message(state, message=f"⚠ ↩ {error}")
+                bookmark_file = None
+            else:
+                last_saved = saved
+
     queue: Queue[Event | None] = Queue()
     lock = Lock()
     writes: dict[int, Task[bool]] = {}
-    pages: dict[object, AsyncIterator[tuple[Folder | Entry, ...]]] = {}
     loading: dict[object, Task[None]] = {}
 
     async def load(view: View) -> None:
@@ -89,7 +81,7 @@ async def _interact(screen: window, *, connection: Client) -> None:
         try:
             async with lock:
                 page = pages.setdefault(
-                    view.token, _fetch(view.folder, connection=connection)
+                    view.token, nav.fetch(view.folder, connection=connection)
                 )
                 items = await anext(page, None) or ()
                 statuses = {
@@ -173,6 +165,7 @@ async def _interact(screen: window, *, connection: Client) -> None:
                                 ) is not None:
                                     tg.create_task(browse(url))
                         previous = state
+                        resume_failed = False
                         state = update(state, action=action, page_size=rows)
                         for identifier in sorted(state.read ^ previous.read):
                             writes[identifier] = tg.create_task(
@@ -205,12 +198,14 @@ async def _interact(screen: window, *, connection: Client) -> None:
                         state = start_load(state, view=view)
                         loading[view.token] = tg.create_task(load(view))
                 state, rows = render(screen, state=state)
+                checkpoint()
                 if repaint is not None:
                     repaint.cancel()
                     repaint = None
                 if any(not task.done() for task in loading.values()):
-                    repaint = loop.call_later(FRAME_INTERVAL, queue.put_nowait, None)
+                    repaint = loop.call_later(spinner.INTERVAL, queue.put_nowait, None)
         finally:
+            checkpoint()
             if repaint is not None:
                 repaint.cancel()
             for task in loading.values():
@@ -220,7 +215,11 @@ async def _interact(screen: window, *, connection: Client) -> None:
 async def interact(screen: window, *, url: str) -> None:
     try:
         with connect(url) as connection:
-            await _interact(screen, connection=connection)
+            await _interact(
+                screen,
+                connection=connection,
+                bookmark_file=bookmark.path(connection.url),
+            )
     except _ERRORS as error:
         state = set_message(State(), message=f"⚠ ↔ {error}")
         queue: Queue[Event | None] = Queue()

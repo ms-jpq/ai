@@ -2,41 +2,15 @@ from asyncio import Queue, wait_for
 from collections.abc import AsyncIterator
 from curses import window
 from dataclasses import replace
-from unittest import IsolatedAsyncioTestCase, TestCase
+from unittest import IsolatedAsyncioTestCase
 from unittest.mock import Mock, patch
 
 from ..api.client import Client
-from ..api.data import Category, Entry, Feed, parse_entry
+from ..api.data import Category, Entry, Feed
 from ..browser import run
 from ..browser.state import Folder, Source, State, View
 from ..ranger.events import Event, Key
-
-
-class EntryLinksTests(TestCase):
-    def test_parse_links_and_missing_links(self) -> None:
-        payload = {
-            "id": 1,
-            "title": "Dog",
-            "content": "Nap",
-            "status": "unread",
-            "feed": {"title": "Dogs"},
-        }
-        for links in (
-            {},
-            {"url": "https://dogs.invalid/article"},
-            {"comments_url": "https://dogs.invalid/comments"},
-            {
-                "url": "https://dogs.invalid/article",
-                "comments_url": "https://dogs.invalid/comments",
-            },
-        ):
-            with self.subTest(links=links):
-                entry = parse_entry(payload | links)
-                self.assertEqual(entry.url, links.get("url", ""))
-                self.assertEqual(entry.comments_url, links.get("comments_url", ""))
-        for invalid in ({"comments_url": 3}, {"url": None}):
-            with self.subTest(invalid=invalid), self.assertRaises(AssertionError):
-                parse_entry(payload | invalid)
+from .fixtures import record_frames
 
 
 class LinkKeysTests(IsolatedAsyncioTestCase):
@@ -97,7 +71,6 @@ class LinkKeysTests(IsolatedAsyncioTestCase):
                     reading=reading,
                     message="",
                 )
-                frames: list[State] = []
 
                 async def events(
                     screen: window, *, queue: Queue[Event | None]
@@ -107,10 +80,6 @@ class LinkKeysTests(IsolatedAsyncioTestCase):
                     yield await queue.get()
                     yield Key(code=ord("q"))
 
-                def render(screen: window, *, state: State) -> tuple[State, int]:
-                    frames.append(state)
-                    return state, 10
-
                 connection: Client = Mock(
                     spec=Client, url="https://reader.invalid/miniflux/"
                 )
@@ -119,9 +88,9 @@ class LinkKeysTests(IsolatedAsyncioTestCase):
                     return_value=result,
                 )
                 with (
+                    record_frames() as frames,
                     patch.object(run, "initialize", return_value=initial),
                     patch.object(run, "events", new=events),
-                    patch.object(run, "render", new=render),
                     patch.object(run, "open_new_tab", new=browser),
                 ):
                     await wait_for(

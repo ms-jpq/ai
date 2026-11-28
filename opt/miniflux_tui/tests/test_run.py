@@ -1,0 +1,101 @@
+from asyncio import Event as AsyncEvent
+from asyncio import Queue, wait_for
+from collections.abc import AsyncIterator
+from curses import window
+from unittest import IsolatedAsyncioTestCase
+from unittest.mock import AsyncMock, Mock, patch
+
+from ..api import endpoints
+from ..api.client import Client
+from ..api.data import Entry
+from ..browser import run, spinner
+from ..ranger.events import Event, Key
+from .fixtures import entry, record_frames
+
+
+class RunTests(IsolatedAsyncioTestCase):
+    async def test_animation_repaints_pending_load_and_stops_after_completion(
+        self,
+    ) -> None:
+        for failure in (False, True):
+            with self.subTest(failure=failure):
+                release = AsyncEvent()
+                requests = 0
+
+                async def entries(
+                    connection: Client, **kwargs: object
+                ) -> AsyncIterator[tuple[Entry, ...]]:
+                    nonlocal requests
+                    requests += 1
+                    await release.wait()
+                    if failure:
+                        raise OSError("offline")
+                    yield (entry(1),)
+
+                async def events(
+                    screen: window, *, queue: Queue[Event | None]
+                ) -> AsyncIterator[Event | None]:
+                    for _ in range(4):
+                        yield await queue.get()
+                    self.assertEqual(len(frames), 4)
+                    self.assertTrue(
+                        all(
+                            frame.preview is not None and frame.preview.loading
+                            for frame in frames
+                        )
+                    )
+                    release.set()
+                    yield await queue.get()
+                    self.assertIsNotNone(frames[-1].preview)
+                    assert frames[-1].preview is not None
+                    self.assertFalse(frames[-1].preview.loading)
+                    with self.assertRaises(TimeoutError):
+                        await wait_for(queue.get(), timeout=0.02)
+                    yield Key(code=ord("q"))
+
+                with (
+                    record_frames() as frames,
+                    patch.object(spinner, "INTERVAL", 0.001),
+                    patch.object(run, "events", new=events),
+                    patch.object(endpoints, "entries", new=entries),
+                ):
+                    await wait_for(
+                        run._interact(Mock(spec=window), connection=Mock(spec=Client)),
+                        timeout=2,
+                    )
+                self.assertEqual(requests, 1)
+
+    async def test_open_article_saves_and_rolls_back_failed_write(self) -> None:
+        async def events(
+            screen: window, *, queue: Queue[Event | None]
+        ) -> AsyncIterator[Event | None]:
+            yield await queue.get()
+            yield await queue.get()
+            yield Key(code=ord("l"))
+            yield Key(code=ord("l"))
+            yield await queue.get()
+            yield Key(code=ord("q"))
+
+        async def entries(
+            connection: Client, **kwargs: object
+        ) -> AsyncIterator[tuple[Entry, ...]]:
+            yield (entry(1),)
+
+        connection: Client = Mock(spec=Client)
+        for failure in (None, OSError("offline")):
+            with self.subTest(failure=failure):
+                save = AsyncMock(side_effect=failure)
+                with (
+                    record_frames() as frames,
+                    patch.object(run, "events", new=events),
+                    patch.object(endpoints, "entries", new=entries),
+                    patch.object(endpoints, "update_entries", new=save),
+                ):
+                    await wait_for(
+                        run._interact(Mock(spec=window), connection=connection),
+                        timeout=2,
+                    )
+                save.assert_awaited_once_with(connection, entry_ids=(1,), status="read")
+                self.assertTrue(frames[-1].reading)
+                self.assertEqual(frames[-1].read, {1} if failure is None else set())
+                self.assertEqual(bool(frames[-1].message), failure is not None)

@@ -1,42 +1,19 @@
 from collections.abc import Iterable, Iterator
 from curses import A_BOLD, A_DIM, A_REVERSE, window
-from dataclasses import replace
 from itertools import chain, islice, repeat
-from time import monotonic
 
 from ..api.data import Entry
-from ..ranger.tui import NORMAL, Row, Style, layout
+from ..ranger.tui import NORMAL, Rectangle, Row, Style, layout
 from ..ranger.tui import render as draw
+from . import spinner
 from .html import rows as html_rows
-from .state import Folder, State, View, preview_view, selected, selection, unread
-
-_SCROLL_OFF = 3
-_SPINNER = ("", "", "", "")
-FRAME_INTERVAL = 0.1
+from .state import Folder, State, View, fit, preview_view, selected, selection, unread
 
 
-def _loading_frame() -> str:
-    return _SPINNER[int(monotonic() / FRAME_INTERVAL) % len(_SPINNER)] + " "
-
-
-def _fit(state: State, *, height: int, article_height: int | None = None) -> State:
-    margin = min(_SCROLL_OFF, (height - 1) // 2)
-
-    def fit_view(view: View) -> View:
-        first = view.cursor - height + margin + 1
-        last = min(view.cursor - margin, len(view.items) - (0 if view.more else height))
-        return replace(view, offset=max(0, min(max(view.offset, first), last)))
-
-    return replace(
-        state,
-        stack=tuple(map(fit_view, state.stack)),
-        scroll_end=max(0, article_height - height) if article_height is not None else 0,
-        scroll=(
-            state.scroll
-            if article_height is None
-            else min(state.scroll, max(0, article_height - height))
-        ),
-    )
+def _reading_rectangle(rectangle: Rectangle) -> Rectangle:
+    height, width, y, x = rectangle
+    span = min(width, 81)
+    return height, span, y, x + (width - max(0, span - 1)) // 2
 
 
 def _listing(
@@ -48,7 +25,7 @@ def _listing(
     loading: bool = False,
     marked: range = range(0),
 ) -> Iterator[Row]:
-    placeholder = _loading_frame() if view.loading else "…"
+    placeholder = spinner.frame() if view.loading else "…"
     items = chain(view.items, repeat(None, height if loading else 0))
     offset = view.offset if selected_style is not None else 0
     for index, item in enumerate(islice(items, offset, None), start=offset):
@@ -76,7 +53,7 @@ def _columns(
             view,
             read=state.read,
             height=height,
-            selected_style=Style(A_REVERSE if active and not state.reading else A_BOLD),
+            selected_style=Style(A_REVERSE if active else A_BOLD),
             loading=active and view.more,
             marked=selection(state) if active else range(0),
         )
@@ -85,8 +62,9 @@ def _columns(
 
 def render(screen: window, *, state: State) -> tuple[State, int]:
     view = state.stack[-1]
+    item = selected(view)
     breadcrumb = " / ".join(item.folder.title for item in state.stack)
-    if state.reading and isinstance(item := selected(view), Entry):
+    if state.reading and isinstance(item, Entry):
         breadcrumb = f"{breadcrumb} / {item.title}"
     header = (((breadcrumb, Style(A_BOLD)),),)
     footer = (
@@ -99,7 +77,7 @@ def render(screen: window, *, state: State) -> tuple[State, int]:
         ),
     )
     height, width = screen.getmaxyx()
-    ratios = (1, 3, 5) if len(state.stack) > 1 else (3, 5)
+    ratios = (1,) if state.reading else (1, 3, 5) if len(state.stack) > 1 else (3, 5)
     rectangles = layout(
         height,
         width=width,
@@ -107,13 +85,17 @@ def render(screen: window, *, state: State) -> tuple[State, int]:
         header=header,
         footer=footer,
     )
+    if state.reading:
+        first, article, last = rectangles
+        rectangles = first, _reading_rectangle(article), last
     *_, (rows, span, _, _), _ = rectangles
     rows, span = max(1, rows), max(1, span - 1)
-    item = selected(view)
     article_rows = (
-        tuple(html_rows(item.content, width=span)) if isinstance(item, Entry) else None
+        tuple(html_rows(item.content, width=span, base_url=item.url))
+        if isinstance(item, Entry)
+        else None
     )
-    state = _fit(
+    state = fit(
         state,
         height=rows,
         article_height=len(article_rows) if article_rows is not None else None,
@@ -130,12 +112,16 @@ def render(screen: window, *, state: State) -> tuple[State, int]:
             loading=folder_view.more,
         )
     else:
-        text = _loading_frame() if view.loading else "∅"
+        text = spinner.frame() if view.loading else "∅"
         preview = (((text, Style(A_DIM) if view.loading else NORMAL),),)
 
     draw(
         screen,
         rectangles=rectangles,
-        contents=(header, *_columns(state, height=rows, preview=preview), footer),
+        contents=(
+            (header, preview, footer)
+            if state.reading
+            else (header, *_columns(state, height=rows, preview=preview), footer)
+        ),
     )
     return state, rows

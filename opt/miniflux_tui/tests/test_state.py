@@ -1,20 +1,63 @@
+from curses import KEY_ENTER, KEY_RIGHT
 from dataclasses import replace
 from unittest import TestCase
 
-from ..api.data import Entry
-from ..browser.state import Folder, State, View, append_page, fail_load, update
-from ..ranger.keymap import Action, resolve
-
-
-def _entry(identifier: int) -> Entry:
-    return Entry(
-        id=identifier, title="Dog", content="Nap", status="unread", feed_title="Dogs"
-    )
+from ..browser.keymap import Action, resolve
+from ..browser.state import (
+    BATCH_SIZE,
+    Folder,
+    State,
+    View,
+    append_page,
+    fail_load,
+    initialize,
+    preview_view,
+    refresh_preview,
+    selected,
+    selection,
+    update,
+)
+from .fixtures import entry
 
 
 class StateTests(TestCase):
+    def test_enter_toggles_article_reading_without_losing_position(self) -> None:
+        for key in (ord("\n"), ord("\r"), KEY_ENTER):
+            with self.subTest(key=key):
+                action, prefix = resolve(key, prefix=False)
+                self.assertEqual(action, Action.TOGGLE_READING)
+                self.assertFalse(prefix)
+                assert action is not None
+                folder = Folder(title="Dogs", children=(entry(1), entry(2)))
+                initial = State(
+                    stack=(View(folder=folder, items=folder.children or (), cursor=1),),
+                    scroll=4,
+                    anchor=1,
+                )
+                reading = update(initial, action=action)
+                self.assertTrue(reading.reading)
+                self.assertEqual(reading.read, {2})
+                self.assertIsNone(reading.anchor)
+                browser = update(reading, action=action)
+                self.assertFalse(browser.reading)
+                self.assertEqual(browser.stack, initial.stack)
+                self.assertEqual(browser.scroll, 4)
+                self.assertEqual(browser.read, {2})
+                self.assertEqual(update(browser, action=action), reading)
+
+    def test_open_aliases_do_not_toggle_out_of_reading(self) -> None:
+        state = replace(
+            initialize(Folder(title="Dogs", children=(entry(1),))), reading=True
+        )
+        for key in (ord("l"), KEY_RIGHT):
+            with self.subTest(key=key):
+                action, _ = resolve(key, prefix=False)
+                self.assertEqual(action, Action.OPEN)
+                assert action is not None
+                self.assertEqual(update(state, action=action), state)
+
     def test_quarter_page_keys_in_list_and_article(self) -> None:
-        items = tuple(_entry(i) for i in range(40))
+        items = tuple(entry(i) for i in range(40))
         folder = Folder(title="Dogs", children=items)
         for key, direction in (("u", -1), ("d", 1)):
             action, prefix = resolve(ord(key), prefix=False)
@@ -35,7 +78,7 @@ class StateTests(TestCase):
                         )
 
     def test_quarter_page_stays_within_list_bounds(self) -> None:
-        for items in ((), (_entry(1),)):
+        for items in ((), (entry(1),)):
             for action in (Action.QUARTER_UP, Action.QUARTER_DOWN):
                 with self.subTest(items=items, action=action):
                     folder = Folder(title="Dogs", children=items)
@@ -46,7 +89,7 @@ class StateTests(TestCase):
 
     def test_back_preserves_root_and_returns_to_parent(self) -> None:
         root = View(folder=Folder(title="~", children=()), items=())
-        child = View(folder=Folder(title="Dogs", children=()), items=(_entry(1),))
+        child = View(folder=Folder(title="Dogs", children=()), items=(entry(1),))
         for stack, reading, expected_stack, expected_preview in (
             ((root,), False, (root,), None),
             ((root, child), True, (root, child), None),
@@ -63,7 +106,7 @@ class StateTests(TestCase):
 
     def test_visual_read_selection_ignores_folders_and_unloaded_rows(self) -> None:
         folder = Folder(title="Dogs", children=())
-        items = (_entry(1), folder, _entry(2), _entry(3))
+        items = (entry(1), folder, entry(2), entry(3))
         for anchor, cursor, expected in (
             (0, 2, {2}),
             (2, 0, {2}),
@@ -81,38 +124,79 @@ class StateTests(TestCase):
                 self.assertIsNone(result.anchor)
 
     def test_open_empty_and_unloaded_folders(self) -> None:
-        for children, descends in (((), False), (None, True), ((_entry(1),), True)):
-            with self.subTest(children=children):
-                folder = Folder(title="Dogs", children=children)
-                state = State(
-                    stack=(
-                        View(
-                            folder=Folder(title="~", children=(folder,)),
-                            items=(folder,),
-                        ),
-                    )
-                )
-                result = update(state, action=Action.OPEN)
-                self.assertEqual(len(result.stack), 2 if descends else 1)
-                if descends:
-                    self.assertIs(result.stack[-1].folder, folder)
-                    self.assertEqual(result.stack[-1].items, children or ())
+        for action in (Action.OPEN, Action.TOGGLE_READING):
+            for children, descends in (((), False), (None, True), ((entry(1),), True)):
+                with self.subTest(action=action, children=children):
+                    folder = Folder(title="Dogs", children=children)
+                    state = initialize(Folder(title="~", children=(folder,)))
+                    result = update(state, action=action)
+                    self.assertFalse(result.reading)
+                    self.assertEqual(len(result.stack), 2 if descends else 1)
+                    if descends:
+                        self.assertIs(result.stack[-1].folder, folder)
+                        self.assertEqual(result.stack[-1].items, children or ())
+            empty = initialize(Folder(title="Dogs", children=()))
+            self.assertEqual(update(empty, action=action), empty)
 
     def test_load_result_updates_retained_view_and_rejects_obsolete_token(self) -> None:
         folder = Folder(title="Dogs", children=None)
         view = View(folder=folder, items=(), more=True, loading=True)
-        state = State(stack=(view,), preview=view)
-        result = append_page(state, items=(_entry(1),), token=view.token)
-        self.assertIs(result.preview, result.stack[-1])
-        self.assertFalse(result.stack[-1].loading)
-        self.assertEqual(result.stack[-1].items, (_entry(1),))
-        failed = fail_load(state, token=view.token, message="offline")
-        self.assertIs(failed.preview, failed.stack[-1])
-        self.assertFalse(failed.stack[-1].more)
-        self.assertFalse(failed.stack[-1].loading)
-        self.assertEqual(failed.message, "offline")
-        self.assertEqual(append_page(state, items=(), token=object()), state)
-        self.assertEqual(
-            fail_load(state, token=object(), message="offline"),
-            replace(state, message="offline"),
+        for preview in (None, view):
+            with self.subTest(preview=preview):
+                state = State(stack=(view,), preview=preview)
+                result = append_page(state, items=(entry(1),), token=view.token)
+                self.assertIs(result.preview, result.stack[-1] if preview else None)
+                self.assertFalse(result.stack[-1].loading)
+                self.assertEqual(result.stack[-1].items, (entry(1),))
+                failed = fail_load(state, token=view.token, message="offline")
+                self.assertIs(failed.preview, failed.stack[-1] if preview else None)
+                self.assertFalse(failed.stack[-1].more)
+                self.assertFalse(failed.stack[-1].loading)
+                self.assertEqual(failed.message, "offline")
+                self.assertEqual(
+                    append_page(state, items=(entry(1),), token=object()), state
+                )
+                self.assertEqual(
+                    fail_load(state, token=object(), message="offline"),
+                    replace(state, message="offline"),
+                )
+
+    def test_read_selection_and_back(self) -> None:
+        state = initialize(Folder(title="Dogs", children=(entry(1), entry(2))))
+        state = update(state, action=Action.VISUAL)
+        state = update(state, action=Action.DOWN)
+        self.assertEqual(tuple(selection(state)), (0, 1))
+        state = update(state, action=Action.TOGGLE_READ)
+        self.assertEqual(state.read, {1, 2})
+        self.assertIsNone(state.anchor)
+        state = update(state, action=Action.OPEN)
+        self.assertTrue(state.reading)
+        state = update(state, action=Action.BACK)
+        self.assertFalse(state.reading)
+        self.assertEqual(len(state.stack), 1)
+
+    def test_empty_folder_and_cursor_bounds(self) -> None:
+        state = initialize(Folder(title="Dogs", children=()))
+        for action in (Action.UP, Action.DOWN, Action.BACK, Action.OPEN):
+            state = update(state, action=action)
+            self.assertEqual(state.stack[-1].cursor, 0)
+            self.assertIsNone(selected(state.stack[-1]))
+            self.assertFalse(state.reading)
+
+    def test_preview_page_survives_descent(self) -> None:
+        folder = Folder(title="Dogs", children=None)
+        state = refresh_preview(initialize(Folder(title="~", children=(folder,))))
+        preview = preview_view(state)
+        assert preview is not None
+        items = tuple(entry(i) for i in range(BATCH_SIZE))
+        state = append_page(state, items=items, token=preview.token)
+        state = update(state, action=Action.OPEN)
+        self.assertEqual(state.stack[-1].items, items)
+        self.assertIs(state.stack[-1].token, preview.token)
+        self.assertTrue(state.stack[-1].more)
+        state = replace(
+            state, stack=(*state.stack[:-1], replace(state.stack[-1], cursor=99))
         )
+        state = append_page(state, items=(), token=preview.token)
+        self.assertFalse(state.stack[-1].more)
+        self.assertEqual(state.stack[-1].cursor, BATCH_SIZE - 1)

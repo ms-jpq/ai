@@ -1,16 +1,94 @@
+from collections.abc import Iterator
+from contextlib import contextmanager
 from curses import A_BOLD, A_DIM, A_REVERSE
 from dataclasses import replace
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
-from ..api.data import Entry
+from ..api.data import Status
 from ..browser import repr as display
+from ..browser import spinner
+from ..browser.keymap import Action
 from ..browser.repr import render
-from ..browser.state import Folder, State, View
+from ..browser.state import Folder, State, View, update
 from ..ranger import tui
+from .fixtures import entry
+
+
+def _article_state(
+    content: str, *, reading: bool = False, status: Status = "read"
+) -> State:
+    article = replace(entry(1), content=content, status=status)
+    folder = Folder(title="Dogs", children=(article,))
+    return State(stack=(View(folder=folder, items=(article,)),), reading=reading)
+
+
+@contextmanager
+def _terminal(*, height: int = 24, width: int = 80) -> Iterator[tuple[Mock, Mock]]:
+    screen = Mock()
+    screen.getmaxyx.return_value = height, width
+    pad = Mock()
+    with (
+        patch("curses.ACS_VLINE", 124, create=True),
+        patch.object(tui, "newpad", return_value=pad),
+        patch.object(tui, "doupdate"),
+    ):
+        yield screen, pad
 
 
 class RenderTests(TestCase):
+    def test_reading_column_is_centred_and_capped(self) -> None:
+        content = "x" * 200
+        state = _article_state(content, reading=True)
+        for width in (160, 161, 82, 81, 80, 40, 1, 0):
+            with self.subTest(width=width):
+                screen = Mock()
+                screen.getmaxyx.return_value = 24, width
+                with patch.object(display, "draw") as draw_mock:
+                    _, page_size = render(screen, state=state)
+                rectangles = draw_mock.call_args.kwargs["rectangles"]
+                self.assertEqual(len(rectangles), 3)
+                height, span, y, x = rectangles[1]
+                painted = max(0, span - 1)
+                self.assertEqual(painted, min(80, max(0, width - 1)))
+                self.assertLessEqual(abs(x - (width - x - painted)), 1)
+                self.assertLessEqual(x + span, width)
+                self.assertEqual((height, y, page_size), (22, 1, 22))
+                contents = draw_mock.call_args.kwargs["contents"]
+                article = tuple("".join(text for text, _ in row) for row in contents[1])
+                self.assertEqual("".join(article), content)
+                self.assertTrue(all(len(line) <= max(1, painted) for line in article))
+                self.assertEqual(
+                    "".join(text for row in contents[0] for text, _ in row),
+                    "Dogs / Dog",
+                )
+
+    def test_reading_draws_no_listing_or_divider(self) -> None:
+        with _terminal(width=160) as (screen, pad):
+            render(screen, state=_article_state("Nap", reading=True))
+        screen.erase.assert_called_once()
+        screen.vline.assert_not_called()
+        text = "".join(call.args[0] for call in pad.addstr.call_args_list)
+        self.assertIn("Nap", text)
+        self.assertNotIn("● Dog", text)
+        self.assertNotIn("○ Dog", text)
+
+    def test_enter_again_restores_listing_and_side_preview(self) -> None:
+        state = _article_state("Nap")
+        screen = Mock()
+        screen.getmaxyx.return_value = 24, 160
+        for expected_columns in (3, 4):
+            state = update(state, action=Action.TOGGLE_READING)
+            with patch.object(display, "draw") as draw_mock:
+                state, _ = render(screen, state=state)
+            contents = draw_mock.call_args.kwargs["contents"]
+            self.assertEqual(len(contents), expected_columns)
+        listing = "".join(text for row in contents[1] for text, _ in row)
+        preview = "".join(text for row in contents[2] for text, _ in row)
+        self.assertIn("Dog", listing)
+        self.assertEqual(preview, "Nap")
+        self.assertFalse(state.reading)
+
     def test_loading_glyph_does_not_inherit_selection_style(self) -> None:
         view = View(
             folder=Folder(title="Dogs", children=None),
@@ -40,7 +118,7 @@ class RenderTests(TestCase):
 
         with (
             patch.object(display, "draw") as draw_mock,
-            patch.object(display, "_loading_frame", return_value=" "),
+            patch.object(spinner, "frame", return_value=" "),
         ):
             render(screen, state=state)
             columns = draw_mock.call_args.kwargs["contents"][1:-1]
@@ -59,9 +137,9 @@ class RenderTests(TestCase):
             frames = []
             for tick in range(5):
                 with patch.object(
-                    display,
+                    spinner,
                     "monotonic",
-                    return_value=(tick + 0.5) * display.FRAME_INTERVAL,
+                    return_value=(tick + 0.5) * spinner.INTERVAL,
                 ):
                     rows = display._listing(
                         view, read=frozenset(), height=1, loading=True
@@ -73,23 +151,10 @@ class RenderTests(TestCase):
             )
 
     def test_article(self) -> None:
-        entry = Entry(
-            id=1,
-            title="Dog",
-            content="<p>A <b>good dog</b>.</p><p>Walks.</p>",
-            status="unread",
-            feed_title="Dogs",
+        state = _article_state(
+            "<p>A <b>good dog</b>.</p><p>Walks.</p>", status="unread"
         )
-        folder = Folder(title="Dogs", children=(entry,))
-        state = State(stack=(View(folder=folder, items=(entry,)),), message="")
-        screen = Mock()
-        screen.getmaxyx.return_value = 24, 80
-        pad = Mock()
-        with (
-            patch("curses.ACS_VLINE", 124, create=True),
-            patch.object(tui, "newpad", return_value=pad),
-            patch.object(tui, "doupdate"),
-        ):
+        with _terminal() as (screen, pad):
             updated, page_size = render(screen, state=state)
         text = "".join(call.args[0] for call in pad.addstr.call_args_list)
         self.assertIn("Dogs", text)
@@ -115,23 +180,9 @@ class RenderTests(TestCase):
                 newpad.assert_not_called()
 
     def test_article_scroll_is_clamped(self) -> None:
-        entry = Entry(
-            id=1,
-            title="Dog",
-            content="<p>Walk.</p>" * 20,
-            status="read",
-            feed_title="Dogs",
-        )
-        folder = Folder(title="Dogs", children=(entry,))
-        state = State(stack=(View(folder=folder, items=(entry,)),), scroll=1000)
-        screen = Mock()
-        screen.getmaxyx.return_value = 8, 40
-        with (
-            patch("curses.ACS_VLINE", 124, create=True),
-            patch.object(tui, "newpad", return_value=Mock()),
-            patch.object(tui, "doupdate"),
-        ):
-            updated, page_size = render(screen, state=replace(state, reading=True))
+        state = replace(_article_state("<p>Walk.</p>" * 20, reading=True), scroll=1000)
+        with _terminal(height=8, width=40) as (screen, _):
+            updated, page_size = render(screen, state=state)
         self.assertEqual(page_size, 6)
         self.assertGreater(updated.scroll_end, 0)
         self.assertEqual(updated.scroll, updated.scroll_end)

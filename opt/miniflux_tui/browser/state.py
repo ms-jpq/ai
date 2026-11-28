@@ -5,9 +5,10 @@ from dataclasses import dataclass, field, replace
 from typing import Literal
 
 from ..api.data import Category, Entry, Feed
-from ..ranger.keymap import Action
+from .keymap import Action
 
 BATCH_SIZE = 10
+_SCROLL_OFF = 3
 
 type Source = Category | Feed | Literal["unread", "all", "history", "categories"]
 
@@ -45,6 +46,26 @@ class State:
     scroll_end: int = 0
     anchor: int | None = None
     message: str = "↔ …"
+
+
+def fit(state: State, *, height: int, article_height: int | None = None) -> State:
+    margin = min(_SCROLL_OFF, (height - 1) // 2)
+
+    def fit_view(view: View) -> View:
+        first = view.cursor - height + margin + 1
+        last = min(view.cursor - margin, len(view.items) - (0 if view.more else height))
+        return replace(view, offset=max(0, min(max(view.offset, first), last)))
+
+    return replace(
+        state,
+        stack=tuple(map(fit_view, state.stack)),
+        scroll_end=max(0, article_height - height) if article_height is not None else 0,
+        scroll=(
+            state.scroll
+            if article_height is None
+            else min(state.scroll, max(0, article_height - height))
+        ),
+    )
 
 
 def selected(view: View) -> Folder | Entry | None:
@@ -131,7 +152,9 @@ def update(state: State, *, action: Action, page_size: int = 1) -> State:
                 scroll=0,
                 stack=state.stack[:-1] if ascend else state.stack,
             )
-        case Action.OPEN if not state.reading:
+        case Action.TOGGLE_READING if state.reading:
+            return replace(state, reading=False)
+        case Action.OPEN | Action.TOGGLE_READING if not state.reading:
             if isinstance(item, Entry):
                 return replace(
                     state, reading=True, anchor=None, read=state.read | {item.id}

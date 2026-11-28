@@ -31,6 +31,10 @@ async def feeds(client: Client, *, category_id: int | None = None) -> tuple[Feed
     return tuple(map(parse_feed, parse_array(await request(client, resource=resource))))
 
 
+async def entry(client: Client, *, entry_id: int) -> Entry:
+    return parse_entry(await request(client, resource=f"/v1/entries/{entry_id}"))
+
+
 async def entries(
     client: Client,
     *,

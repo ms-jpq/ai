@@ -14,6 +14,7 @@ class Action(Enum):
     QUIT = auto()
     BACK = auto()
     OPEN = auto()
+    TOGGLE_READING = auto()
     OPEN_LINK = auto()
     OPEN_MINIFLUX = auto()
     OPEN_COMMENTS = auto()
@@ -34,7 +35,8 @@ class Action(Enum):
 _KEYS = {
     Action.QUIT: (ord("q"),),
     Action.BACK: (ord("h"), KEY_LEFT),
-    Action.OPEN: (ord("l"), KEY_RIGHT, ord("\n"), ord("\r"), KEY_ENTER),
+    Action.OPEN: (ord("l"), KEY_RIGHT),
+    Action.TOGGLE_READING: (ord("\n"), ord("\r"), KEY_ENTER),
     Action.OPEN_LINK: (ord("o"),),
     Action.OPEN_MINIFLUX: (ord("O"),),
     Action.OPEN_COMMENTS: (ord("c"),),

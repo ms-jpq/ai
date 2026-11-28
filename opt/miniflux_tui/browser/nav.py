@@ -1,6 +1,10 @@
+from collections.abc import AsyncIterator
+
+from ..api import endpoints
+from ..api.client import Client
 from ..api.data import Category, Entry, Feed
-from ..ranger.keymap import Action
-from .state import Folder, Source, State, selected
+from .keymap import Action
+from .state import BATCH_SIZE, Folder, Source, State, selected
 
 _LEGENDS = {"all": "∀", "unread": "●", "history": "○", "categories": "≡"}
 
@@ -20,6 +24,40 @@ def catalog() -> Folder:
             folder("categories"),
         ),
     )
+
+
+async def fetch(
+    node: Folder, *, connection: Client
+) -> AsyncIterator[tuple[Folder | Entry, ...]]:
+    source = node.source
+    assert source is not None
+    nodes: tuple[Category, ...] | tuple[Feed, ...]
+
+    match source:
+        case "categories":
+            nodes = await endpoints.categories(connection)
+        case Category(id=category_id):
+            nodes = await endpoints.feeds(connection, category_id=category_id)
+        case _:
+            resource = (
+                f"/v1/feeds/{source.id}/entries"
+                if isinstance(source, Feed)
+                else "/v1/entries"
+            )
+            async for items in endpoints.entries(
+                connection,
+                resource=resource,
+                statuses=(
+                    ("unread", "read")
+                    if source == "all"
+                    else ("read",) if source == "history" else ("unread",)
+                ),
+                limit=BATCH_SIZE,
+            ):
+                yield items
+            return
+
+    yield tuple(map(folder, nodes))
 
 
 def url(state: State, *, action: Action, base_url: str) -> str | None:
