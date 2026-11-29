@@ -1,0 +1,10 @@
+#:schema https://developers.openai.com/codex/config-schema.json
+
+model              = "google/gemini-4-carbon"
+model_catalog_json = "${CODEX_HOME}/model_catalog.json"
+model_provider     = "google"
+
+[model_providers.google]
+base_url         = "https://litellm.${MCP_DOMAIN}/v1"
+env_http_headers = { "x-goog-api-key" = "GOOGLE_API_KEY" }
+name             = "google"

@@ -10,7 +10,8 @@ CURL=(
   'google'
   --no-buffer
   --json @-
-  --url "${GOOGLE_BASE_URL:-"https://generativelanguage.googleapis.com"}/v1beta/models/$GOOGLE_MODEL:streamGenerateContent?key=$GOOGLE_API_KEY"
+  --header "X-Goog-Api-Key: $GOOGLE_API_KEY"
+  --url "${GOOGLE_BASE_URL:-"https://generativelanguage.googleapis.com"}/v1beta/models/$GOOGLE_MODEL:streamGenerateContent"
 )
 
 PREPARSE=(
