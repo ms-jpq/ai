@@ -1,5 +1,6 @@
 anthropic/claude-opus-5-5
-google/gemini-4-carbon
+deepseek/deepseek-v4-pro
+google/gemini-4-neon
 llama/qwen-chat
 openai/gpt-6-astra
 xai/grok-4.7

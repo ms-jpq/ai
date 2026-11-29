@@ -1,7 +1,8 @@
 #:schema https://developers.openai.com/codex/config-schema.json
 
-model          = "llama/qwen-chat"
-model_provider = "llama"
+model                = "llama/qwen-chat"
+model_context_window = 128000
+model_provider       = "llama"
 
 [model_providers.llama]
 base_url         = "https://litellm.${MCP_DOMAIN}/v1"
