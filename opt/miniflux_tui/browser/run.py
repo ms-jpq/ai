@@ -21,7 +21,7 @@ from webbrowser import open_new_tab
 from ..api import endpoints
 from ..api.client import Client, connect
 from ..ranger.events import Event, Key, Resize, events
-from . import bookmark, nav, paging, resume, spinner
+from . import bookmark, catalog, nav, paging, resume, spinner
 from .keymap import BINDINGS, Action, resolve
 from .repr import DisplayOptions, render
 from .state import (
@@ -44,7 +44,7 @@ async def _interact(
     **display: Unpack[DisplayOptions],
 ) -> None:
     paint = partial(render, screen, **display)
-    state = initialize(nav.catalog())
+    state = initialize(catalog.root())
     pages: paging.Pages = {}
     last_saved: bookmark.Bookmark | None = None
     resume_failed = False
@@ -183,10 +183,8 @@ async def _interact(
                     state = paging.cancel_loads(state, tokens=hidden)
                 for view in visible.values():
                     if (
-                        view.folder.source is not None
-                        and (not state.reading or view is state.stack[-1])
-                        and paging.next_page(view, page_size=rows)
-                    ):
+                        not state.reading or view is state.stack[-1]
+                    ) and paging.next_page(view, page_size=rows):
                         state = paging.start_load(state, view=view)
                         loading[view.token] = tg.create_task(load(view))
                 state, rows = paint(state=state)

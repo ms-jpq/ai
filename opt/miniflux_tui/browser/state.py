@@ -2,26 +2,16 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Set
 from dataclasses import dataclass, field, replace
-from typing import Literal
 
-from ..api.data import Category, Entry, Feed
+from ..api.data import Entry
 from ..ranger.tui import Rectangle
-
-type CatalogSource = Literal["unread", "all", "history", "categories"]
-type Source = Category | Feed | CatalogSource
-
-
-@dataclass(frozen=True, slots=True)
-class Folder:
-    title: str
-    children: tuple[Folder | Entry, ...] | None
-    source: Source | None = None
+from .catalog import Folder, Item
 
 
 @dataclass(frozen=True, slots=True)
 class View:
     folder: Folder
-    items: tuple[Folder | Entry, ...]
+    items: tuple[Item, ...]
     cursor: int = 0
     offset: int = 0
     more: bool = False
@@ -47,7 +37,7 @@ class State:
     message: str = "↔ …"
 
 
-def selected(view: View) -> Folder | Entry | None:
+def selected(view: View) -> Item | None:
     return view.items[view.cursor] if view.cursor < len(view.items) else None
 
 
@@ -100,7 +90,7 @@ def set_read(state: State, *, statuses: Mapping[int, bool]) -> State:
 
 
 def apply_entry_statuses(
-    state: State, items: Iterable[Folder | Entry], *, pending: Set[int] = frozenset()
+    state: State, items: Iterable[Item], *, pending: Set[int] = frozenset()
 ) -> State:
     return set_read(
         state,

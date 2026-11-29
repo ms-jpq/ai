@@ -1,33 +1,9 @@
 from dataclasses import replace
 
 from ..api.data import Category, Entry, Feed
+from .catalog import Folder
 from .keymap import Action
-from .state import (
-    CatalogSource,
-    Folder,
-    Source,
-    State,
-    preview_view,
-    selected,
-    selection,
-    set_view,
-)
-
-_LEGENDS: dict[CatalogSource, str] = {
-    "all": "∀",
-    "unread": "●",
-    "history": "○",
-    "categories": "≡",
-}
-
-
-def folder(source: Source) -> Folder:
-    title = _LEGENDS[source] if isinstance(source, str) else source.title
-    return Folder(title=title, children=None, source=source)
-
-
-def catalog() -> Folder:
-    return Folder(title="~", children=tuple(map(folder, _LEGENDS)))
+from .state import State, preview_view, selected, selection, set_view
 
 
 def url(state: State, *, action: Action, base_url: str) -> str | None:

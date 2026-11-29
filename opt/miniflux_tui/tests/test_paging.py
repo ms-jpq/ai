@@ -5,8 +5,8 @@ from unittest.mock import AsyncMock, Mock, patch
 from ..api import endpoints
 from ..api.client import Client
 from ..api.data import Category, Entry, Feed, Status
-from ..browser import nav, paging
-from ..browser.state import Source
+from ..browser import catalog, paging
+from ..browser.catalog import Source
 from .fixtures import entry
 
 
@@ -14,12 +14,12 @@ class FetchTests(IsolatedAsyncioTestCase):
     async def test_catalog_and_folder_routes(self) -> None:
         connection: Client = Mock(spec=Client)
         self.assertEqual(
-            nav.catalog().children,
+            catalog.root().children,
             (
-                nav.folder("all"),
-                nav.folder("unread"),
-                nav.folder("history"),
-                nav.folder("categories"),
+                catalog.folder("all"),
+                catalog.folder("unread"),
+                catalog.folder("history"),
+                catalog.folder("categories"),
             ),
         )
         category = Category(id=1, title="Dogs")
@@ -29,17 +29,19 @@ class FetchTests(IsolatedAsyncioTestCase):
         ) as categories:
             self.assertEqual(
                 await anext(
-                    paging.fetch(nav.folder("categories"), connection=connection)
+                    paging.fetch(catalog.folder("categories"), connection=connection)
                 ),
-                (nav.folder(category),),
+                (catalog.folder(category),),
             )
             categories.assert_awaited_once_with(connection)
         with patch.object(
             endpoints, "feeds", new=AsyncMock(return_value=(feed,))
         ) as feeds:
             self.assertEqual(
-                await anext(paging.fetch(nav.folder(category), connection=connection)),
-                (nav.folder(feed),),
+                await anext(
+                    paging.fetch(catalog.folder(category), connection=connection)
+                ),
+                (catalog.folder(feed),),
             )
             feeds.assert_awaited_once_with(connection, category_id=1)
 
@@ -67,7 +69,7 @@ class FetchTests(IsolatedAsyncioTestCase):
             ) as fetch:
                 self.assertEqual(
                     await anext(
-                        paging.fetch(nav.folder(source), connection=connection)
+                        paging.fetch(catalog.folder(source), connection=connection)
                     ),
                     (entry(1),),
                 )
@@ -80,7 +82,7 @@ class FetchTests(IsolatedAsyncioTestCase):
 
     async def test_empty_and_failed_catalog(self) -> None:
         connection: Client = Mock(spec=Client)
-        folder = nav.folder("categories")
+        folder = catalog.folder("categories")
         with patch.object(endpoints, "categories", new=AsyncMock(return_value=())):
             self.assertEqual(
                 await anext(paging.fetch(folder, connection=connection)), ()

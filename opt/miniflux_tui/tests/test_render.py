@@ -8,10 +8,11 @@ from unittest.mock import Mock, patch
 from ..api.data import Status
 from ..browser import repr as display
 from ..browser import spinner
+from ..browser.catalog import Folder
 from ..browser.keymap import Action
 from ..browser.nav import update
 from ..browser.repr import render
-from ..browser.state import Folder, State, View
+from ..browser.state import State, View
 from ..ranger import tui
 from .fixtures import entry
 

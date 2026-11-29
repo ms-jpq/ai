@@ -8,7 +8,8 @@ from tempfile import NamedTemporaryFile
 from typing import Self
 
 from ..api.data import Category, Entry, Feed
-from .state import Folder, State, View, selected
+from .catalog import Folder, Item
+from .state import State, View, selected
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,7 +65,7 @@ class Bookmark:
         return None
 
 
-def item_key(item: Folder | Entry | None) -> str:
+def item_key(item: Item | None) -> str:
     match item:
         case Entry(id=identifier):
             return f"entry/{identifier}"

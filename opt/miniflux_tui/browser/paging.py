@@ -3,18 +3,16 @@ from dataclasses import replace
 
 from ..api import endpoints
 from ..api.client import Client
-from ..api.data import Category, Entry, Feed, Status
-from .nav import folder
-from .state import Folder, State, View, set_view
+from ..api.data import Category, Feed, Status
+from .catalog import Folder, Item, folder
+from .state import State, View, set_view
 
 BATCH_SIZE = 10
 
-type Pages = dict[object, AsyncIterator[tuple[Folder | Entry, ...]]]
+type Pages = dict[object, AsyncIterator[tuple[Item, ...]]]
 
 
-async def fetch(
-    node: Folder, *, connection: Client
-) -> AsyncIterator[tuple[Folder | Entry, ...]]:
+async def fetch(node: Folder, *, connection: Client) -> AsyncIterator[tuple[Item, ...]]:
     resource = "/v1/entries"
     statuses: tuple[Status, ...] = ("unread",)
     match node.source:
@@ -42,13 +40,16 @@ async def fetch(
 
 def next_page(view: View, *, page_size: int) -> bool:
     return (
-        view.more and not view.loading and view.cursor + 2 * page_size > len(view.items)
+        view.folder.source is not None
+        and view.more
+        and not view.loading
+        and view.cursor + 2 * page_size > len(view.items)
     )
 
 
 async def read_page(
     view: View, *, pages: Pages, connection: Client
-) -> tuple[Folder | Entry, ...]:
+) -> tuple[Item, ...]:
     if view.token not in pages:
         pages[view.token] = fetch(view.folder, connection=connection)
     return await anext(pages[view.token], ())
@@ -85,16 +86,14 @@ def fail_load(state: State, *, token: object, message: str) -> State:
     return replace(state, message=message)
 
 
-def append_page(
-    state: State, *, items: tuple[Folder | Entry, ...], token: object
-) -> State:
+def append_page(state: State, *, items: tuple[Item, ...], token: object) -> State:
     view = _view(state, token=token)
     if view is None:
         return state
     return replace(set_view(state, view=extend_view(view, items=items)), message="")
 
 
-def extend_view(view: View, *, items: tuple[Folder | Entry, ...]) -> View:
+def extend_view(view: View, *, items: tuple[Item, ...]) -> View:
     entries = (*view.items, *items)
     more = len(items) == BATCH_SIZE
     return replace(

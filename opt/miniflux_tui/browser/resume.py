@@ -5,7 +5,7 @@ from urllib.error import HTTPError
 from ..api import endpoints
 from ..api.client import Client
 from ..api.data import Entry
-from . import nav, paging
+from . import catalog, paging
 from .bookmark import Bookmark, Location, item_key
 from .state import (
     State,
@@ -63,7 +63,7 @@ async def _locate(
 
 
 async def restore(saved: Bookmark, *, connection: Client) -> tuple[State, paging.Pages]:
-    state = initialize(nav.catalog())
+    state = initialize(catalog.root())
     pages: paging.Pages = {}
     found = False
     for location in saved.locations:

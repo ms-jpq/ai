@@ -2,11 +2,11 @@ from curses import KEY_ENTER, KEY_RIGHT
 from dataclasses import replace
 from unittest import TestCase
 
+from ..browser.catalog import Folder
 from ..browser.keymap import Action, resolve
 from ..browser.nav import update
 from ..browser.paging import BATCH_SIZE, append_page, fail_load
 from ..browser.state import (
-    Folder,
     State,
     View,
     apply_entry_statuses,

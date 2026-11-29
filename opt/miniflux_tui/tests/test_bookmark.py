@@ -5,9 +5,10 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
-from ..api.data import Category, Entry, Feed
+from ..api.data import Category, Feed
 from ..browser import bookmark
-from ..browser.state import Folder, State, View
+from ..browser.catalog import Folder, Item
+from ..browser.state import State, View
 from .fixtures import entry
 
 
@@ -22,7 +23,7 @@ class BookmarkTests(TestCase):
             Folder(title="Dogs", children=None, source=category),
             Folder(title="Walks", children=None, source=feed),
         )
-        targets: tuple[Folder | Entry, ...] = (*folders[1:], article)
+        targets: tuple[Item, ...] = (*folders[1:], article)
         state = State(
             stack=tuple(
                 View(folder=folder, items=(item,))

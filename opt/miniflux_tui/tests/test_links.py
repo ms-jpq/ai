@@ -7,7 +7,8 @@ from unittest.mock import Mock, patch
 from ..api.client import Client
 from ..api.data import Category, Entry, Feed
 from ..browser import run
-from ..browser.state import Folder, Source, State, View
+from ..browser.catalog import Folder, Source
+from ..browser.state import State, View
 from .fixtures import DISPLAY, key_events, record_frames
 
 

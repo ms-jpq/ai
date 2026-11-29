@@ -11,9 +11,10 @@ from urllib.error import HTTPError
 from ..api import endpoints
 from ..api.client import Client
 from ..api.data import Category, Entry, Feed
-from ..browser import bookmark, nav, paging, resume, run
+from ..browser import bookmark, catalog, paging, resume, run
 from ..browser.bookmark import Bookmark, Location
-from ..browser.state import Folder, State, selected
+from ..browser.catalog import Folder, Item
+from ..browser.state import State, selected
 from .fixtures import DISPLAY, entry, key_events, record_frames
 
 
@@ -60,7 +61,9 @@ class ResumeTests(IsolatedAsyncioTestCase):
                         bookmark_file=file,
                         **DISPLAY,
                     )
-                self.assertEqual(selected(frames[-1].stack[-1]), nav.folder("history"))
+                self.assertEqual(
+                    selected(frames[-1].stack[-1]), catalog.folder("history")
+                )
                 self.assertEqual(bookmark.read(file), saved)
 
     async def test_failed_restore_does_not_overwrite_saved_position(self) -> None:
@@ -178,12 +181,12 @@ class ResumeTests(IsolatedAsyncioTestCase):
 
         async def fetch(
             node: Folder, *, connection: Client
-        ) -> AsyncIterator[tuple[Folder | Entry, ...]]:
+        ) -> AsyncIterator[tuple[Item, ...]]:
             match node.source:
                 case "categories":
-                    yield (nav.folder(category),)
+                    yield (catalog.folder(category),)
                 case Category():
-                    yield (nav.folder(feed),)
+                    yield (catalog.folder(feed),)
                 case Feed():
                     yield (entry(4),)
 
@@ -202,5 +205,5 @@ class ResumeTests(IsolatedAsyncioTestCase):
         with patch.object(paging, "fetch") as fetch:
             state, pages = await resume.restore(saved, connection=Mock(spec=Client))
         fetch.assert_not_called()
-        self.assertEqual(selected(state.stack[-1]), nav.folder("history"))
+        self.assertEqual(selected(state.stack[-1]), catalog.folder("history"))
         self.assertEqual(pages, {})

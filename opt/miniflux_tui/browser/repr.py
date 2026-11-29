@@ -9,7 +9,8 @@ from ..api.data import Entry
 from ..ranger.html import rows as html_rows
 from ..ranger.tui import NORMAL, Row, Style, centered_column, draw, layout
 from . import spinner
-from .state import Folder, State, View, preview_view, selected, selection, unread
+from .catalog import Folder
+from .state import State, View, preview_view, selected, selection, unread
 
 
 class DisplayOptions(TypedDict):
