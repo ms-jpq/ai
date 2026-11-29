@@ -11,18 +11,17 @@ from urllib.parse import urljoin, urlsplit
 
 from ..ranger.tui import NORMAL, Row, Span, Style
 
-_VOID_TAGS = frozenset({"br"})
 _BLOCK_TAGS = {
-    **{tag: NORMAL for tag in ("p", "div", "li", "blockquote", "pre")},
-    **{tag: Style(A_BOLD) for tag in ("h1", "h2", "h3", "h4", "h5", "h6")},
+    **dict.fromkeys(("p", "div", "li", "blockquote", "pre"), 0),
+    **dict.fromkeys(("h1", "h2", "h3", "h4", "h5", "h6"), A_BOLD),
 }
-_STYLES = _BLOCK_TAGS | {
-    "b": Style(A_BOLD),
-    "strong": Style(A_BOLD),
-    "i": Style(A_ITALIC),
-    "em": Style(A_ITALIC),
-    "a": Style(A_UNDERLINE),
-    "u": Style(A_UNDERLINE),
+_ATTRS = _BLOCK_TAGS | {
+    "b": A_BOLD,
+    "strong": A_BOLD,
+    "i": A_ITALIC,
+    "em": A_ITALIC,
+    "a": A_UNDERLINE,
+    "u": A_UNDERLINE,
 }
 _HIDDEN_TAGS = frozenset({"script", "style"})
 
@@ -64,8 +63,7 @@ def _cell_rows(pairs: Sequence[Span], *, width: int) -> Iterator[Row]:
     yield _spans(row)
 
 
-def _wrap(spans: Iterable[Span], *, width: int) -> Iterator[Row]:
-    parts = tuple(spans)
+def _wrap(parts: Sequence[Span], *, width: int) -> Iterator[Row]:
     text = "".join(text for text, _ in parts)
     offset = len(text) - len(text.lstrip())
     characters = islice(
@@ -98,7 +96,7 @@ def _target(href: str, *, base_url: str) -> str:
     return ""
 
 
-def _parse(html: str, *, base_url: str) -> Iterator[Span]:
+def _parse(html: str, *, base_url: str) -> list[Span]:
     parts: list[Span] = []
     stack: list[tuple[str, Style]] = []
     hidden = 0
@@ -111,16 +109,16 @@ def _parse(html: str, *, base_url: str) -> Iterator[Span]:
             if tag in _HIDDEN_TAGS:
                 hidden += 1
             elif not hidden:
-                if tag in _VOID_TAGS or tag in _BLOCK_TAGS:
+                if tag == "br" or tag in _BLOCK_TAGS:
                     parts.append((linesep, NORMAL))
-                if tag in _STYLES:
+                if tag in _ATTRS:
                     style = stack[-1][1] if stack else NORMAL
                     url = (
                         _target(dict(attrs).get("href") or "", base_url=base_url)
                         if tag == "a"
                         else style.url
                     )
-                    stack.append((tag, Style(style.attrs | _STYLES[tag].attrs, url)))
+                    stack.append((tag, Style(style.attrs | _ATTRS[tag], url)))
 
         def handle_endtag(self, tag: str) -> None:
             nonlocal hidden
@@ -142,7 +140,7 @@ def _parse(html: str, *, base_url: str) -> Iterator[Span]:
     with closing(_HTML()) as parser:
         parser.feed(html)
 
-    yield from parts
+    return parts
 
 
 def rows(html: str, *, width: int, base_url: str = "") -> Iterator[Row]:

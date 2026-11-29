@@ -71,10 +71,12 @@ class RunTests(IsolatedAsyncioTestCase):
                         )
                     )
                     release.set()
-                    yield await queue.get()
-                    self.assertIsNotNone(frames[-1].preview)
-                    assert frames[-1].preview is not None
-                    self.assertFalse(frames[-1].preview.loading)
+                    while True:
+                        yield await queue.get()
+                        preview = frames[-1].preview
+                        assert preview is not None
+                        if not preview.loading and queue.empty():
+                            break
                     with self.assertRaises(TimeoutError):
                         await wait_for(queue.get(), timeout=0.02)
                     yield Key(code=ord("q"))

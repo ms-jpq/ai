@@ -33,7 +33,7 @@ async def fetch(
         case "history":
             statuses = ("read",)
         case None:
-            raise AssertionError("Cannot fetch a folder without a source")
+            assert False, node
     async for items in endpoints.entries(
         connection, resource=resource, statuses=statuses, limit=BATCH_SIZE
     ):
