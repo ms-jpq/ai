@@ -11,32 +11,33 @@ from ..api.data import Entry
 from ..browser import run, spinner
 from ..browser.state import State
 from ..ranger.events import Event, Key
-from .fixtures import entry, record_frames
+from .fixtures import entry, key_events, record_frames
 
 
 class RunTests(IsolatedAsyncioTestCase):
     async def test_custom_layout_reaches_renderer(self) -> None:
-        async def events(
-            screen: window, *, queue: Queue[Event | None]
-        ) -> AsyncIterator[Event | None]:
-            yield await queue.get()
-            yield Key(code=ord("q"))
-
         screen = Mock(spec=window)
         state = State()
         with (
             patch.object(run, "initialize", return_value=state),
-            patch.object(run, "events", new=events),
+            key_events(None, "q"),
             patch.object(run, "render", return_value=(state, 10)) as render,
         ):
             await run._interact(
                 screen,
                 connection=Mock(spec=Client),
                 reading_width=65,
+                reading_padding=3,
+                scrolloff=3,
                 column_ratios=(2, 3, 4),
             )
         render.assert_called_once_with(
-            screen, state=state, reading_width=65, column_ratios=(2, 3, 4)
+            screen,
+            state=state,
+            reading_width=65,
+            reading_padding=3,
+            scrolloff=3,
+            column_ratios=(2, 3, 4),
         )
 
     async def test_animation_repaints_pending_load_and_stops_after_completion(
@@ -58,8 +59,8 @@ class RunTests(IsolatedAsyncioTestCase):
                     yield (entry(1),)
 
                 async def events(
-                    screen: window, *, queue: Queue[Event | None]
-                ) -> AsyncIterator[Event | None]:
+                    screen: window, *, queue: Queue[Event]
+                ) -> AsyncIterator[Event]:
                     for _ in range(4):
                         yield await queue.get()
                     self.assertEqual(len(frames), 4)
@@ -89,6 +90,8 @@ class RunTests(IsolatedAsyncioTestCase):
                             Mock(spec=window),
                             connection=Mock(spec=Client),
                             reading_width=80,
+                            reading_padding=0,
+                            scrolloff=3,
                             column_ratios=(1, 3, 5),
                         ),
                         timeout=2,
@@ -96,16 +99,6 @@ class RunTests(IsolatedAsyncioTestCase):
                 self.assertEqual(requests, 1)
 
     async def test_open_article_saves_and_rolls_back_failed_write(self) -> None:
-        async def events(
-            screen: window, *, queue: Queue[Event | None]
-        ) -> AsyncIterator[Event | None]:
-            yield await queue.get()
-            yield await queue.get()
-            yield Key(code=ord("l"))
-            yield Key(code=ord("l"))
-            yield await queue.get()
-            yield Key(code=ord("q"))
-
         async def entries(
             connection: Client, **kwargs: object
         ) -> AsyncIterator[tuple[Entry, ...]]:
@@ -117,7 +110,7 @@ class RunTests(IsolatedAsyncioTestCase):
                 save = AsyncMock(side_effect=failure)
                 with (
                     record_frames() as frames,
-                    patch.object(run, "events", new=events),
+                    key_events(None, None, "ll", None, "qq"),
                     patch.object(endpoints, "entries", new=entries),
                     patch.object(endpoints, "update_entries", new=save),
                 ):
@@ -126,11 +119,16 @@ class RunTests(IsolatedAsyncioTestCase):
                             Mock(spec=window),
                             connection=connection,
                             reading_width=80,
+                            reading_padding=0,
+                            scrolloff=3,
                             column_ratios=(1, 3, 5),
                         ),
                         timeout=2,
                     )
                 save.assert_awaited_once_with(connection, entry_ids=(1,), status="read")
-                self.assertTrue(frames[-1].reading)
+                self.assertTrue(frames[-2].reading)
+                self.assertFalse(frames[-1].reading)
+                self.assertEqual(frames[-1].stack, frames[-2].stack)
+                self.assertEqual(frames[-1].scroll, frames[-2].scroll)
                 self.assertEqual(frames[-1].read, {1} if failure is None else set())
                 self.assertEqual(bool(frames[-1].message), failure is not None)

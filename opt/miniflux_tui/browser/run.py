@@ -10,6 +10,8 @@ from asyncio import (
 )
 from contextlib import aclosing
 from curses import resizeterm, window
+from dataclasses import replace
+from functools import partial
 from http.client import HTTPException
 from pathlib import Path
 from webbrowser import Error as BrowserError
@@ -17,24 +19,17 @@ from webbrowser import open_new_tab
 
 from ..api import endpoints
 from ..api.client import Client, connect
-from ..api.data import Entry
 from ..ranger.events import Event, Key, Resize, events
-from . import bookmark, nav, resume, spinner
+from . import bookmark, nav, paging, resume, spinner
 from .keymap import BINDINGS, Action, resolve
 from .repr import render
 from .state import (
     State,
     View,
-    append_page,
-    cancel_loads,
-    fail_load,
+    apply_entry_statuses,
     initialize,
-    next_page,
     refresh_preview,
-    set_message,
     set_read,
-    start_load,
-    update,
 )
 
 _ERRORS = (AssertionError, OSError, HTTPException, ValueError)
@@ -45,26 +40,31 @@ async def _interact(
     *,
     connection: Client,
     reading_width: int,
+    reading_padding: int,
+    scrolloff: int,
     column_ratios: tuple[int, int, int],
     bookmark_file: Path | None = None,
 ) -> None:
+    paint = partial(
+        render,
+        screen,
+        reading_width=reading_width,
+        reading_padding=reading_padding,
+        scrolloff=scrolloff,
+        column_ratios=column_ratios,
+    )
     state = initialize(nav.catalog())
-    pages: resume.Pages = {}
+    pages: paging.Pages = {}
     last_saved: bookmark.Bookmark | None = None
     resume_failed = False
     if bookmark_file is not None:
         try:
             last_saved = bookmark.read(bookmark_file)
             if last_saved is not None:
-                render(
-                    screen,
-                    state=set_message(state, message="↩ …"),
-                    reading_width=reading_width,
-                    column_ratios=column_ratios,
-                )
+                paint(state=replace(state, message="↩ …"))
                 state, pages = await resume.restore(last_saved, connection=connection)
         except _ERRORS as error:
-            state = set_message(state, message=f"⚠ ↩ {error}")
+            state = replace(state, message=f"⚠ ↩ {error}")
             resume_failed = True
 
     def checkpoint() -> None:
@@ -76,12 +76,12 @@ async def _interact(
             try:
                 bookmark.write(bookmark_file, bookmark=saved)
             except OSError as error:
-                state = set_message(state, message=f"⚠ ↩ {error}")
+                state = replace(state, message=f"⚠ ↩ {error}")
                 bookmark_file = None
             else:
                 last_saved = saved
 
-    queue: Queue[Event | None] = Queue()
+    queue: Queue[Event] = Queue()
     lock = Lock()
     writes: dict[int, Task[bool]] = {}
     loading: dict[object, Task[None]] = {}
@@ -90,19 +90,11 @@ async def _interact(
         nonlocal state
         try:
             async with lock:
-                page = pages.setdefault(
-                    view.token, nav.fetch(view.folder, connection=connection)
-                )
-                items = await anext(page, None) or ()
-                statuses = {
-                    item.id: item.status == "read"
-                    for item in items
-                    if isinstance(item, Entry) and item.id not in writes
-                }
-                state = set_read(state, statuses=statuses)
-                state = append_page(state, items=items, token=view.token)
+                items = await paging.read_page(view, pages=pages, connection=connection)
+                state = apply_entry_statuses(state, items, pending=writes.keys())
+                state = paging.append_page(state, items=items, token=view.token)
         except _ERRORS as error:
-            state = fail_load(
+            state = paging.fail_load(
                 state,
                 token=view.token,
                 message=f"⚠ ↓ {error} | ↻",
@@ -127,7 +119,7 @@ async def _interact(
         except _ERRORS as error:
             if writes.get(identifier) is current_task():
                 state = set_read(state, statuses={identifier: confirmed})
-            state = set_message(state, message=f"⚠ ↑ {error}")
+            state = replace(state, message=f"⚠ ↑ {error}")
         finally:
             if writes.get(identifier) is current_task():
                 del writes[identifier]
@@ -140,7 +132,7 @@ async def _interact(
             if not await to_thread(open_new_tab, url):
                 raise BrowserError()
         except (BrowserError, OSError, ValueError) as error:
-            state = set_message(state, message=f"⚠ ↗ {error}")
+            state = replace(state, message=f"⚠ ↗ {error}")
         finally:
             queue.put_nowait(None)
 
@@ -155,18 +147,13 @@ async def _interact(
                 match event:
                     case Resize(height=height, width=width):
                         resizeterm(height, width)
-                        state, rows = render(
-                            screen,
-                            state=state,
-                            reading_width=reading_width,
-                            column_ratios=column_ratios,
-                        )
+                        state, rows = paint(state=state)
                     case Key(code=code):
                         action, prefix = resolve(code, prefix=prefix)
                         match action:
                             case None:
                                 continue
-                            case Action.QUIT:
+                            case Action.QUIT if not state.reading:
                                 break
                             case (
                                 Action.OPEN_LINK
@@ -181,7 +168,7 @@ async def _interact(
                                     tg.create_task(browse(url))
                         previous = state
                         resume_failed = False
-                        state = update(state, action=action, page_size=rows)
+                        state = nav.update(state, action=action, page_size=rows)
                         for identifier in sorted(state.read ^ previous.read):
                             writes[identifier] = tg.create_task(
                                 save(
@@ -203,21 +190,16 @@ async def _interact(
                     loading.pop(token).cancel()
                     pages.pop(token, None)
                 if hidden:
-                    state = cancel_loads(state, tokens=hidden)
+                    state = paging.cancel_loads(state, tokens=hidden)
                 for view in visible.values():
                     if (
                         view.folder.source is not None
-                        and not state.reading
-                        and next_page(view, page_size=rows)
+                        and (not state.reading or view is state.stack[-1])
+                        and paging.next_page(view, page_size=rows)
                     ):
-                        state = start_load(state, view=view)
+                        state = paging.start_load(state, view=view)
                         loading[view.token] = tg.create_task(load(view))
-                state, rows = render(
-                    screen,
-                    state=state,
-                    reading_width=reading_width,
-                    column_ratios=column_ratios,
-                )
+                state, rows = paint(state=state)
                 checkpoint()
                 if repaint is not None:
                     repaint.cancel()
@@ -233,7 +215,13 @@ async def _interact(
 
 
 async def interact(
-    screen: window, *, url: str, reading_width: int, column_ratios: tuple[int, int, int]
+    screen: window,
+    *,
+    url: str,
+    reading_width: int,
+    reading_padding: int,
+    scrolloff: int,
+    column_ratios: tuple[int, int, int],
 ) -> None:
     try:
         with connect(url) as connection:
@@ -241,28 +229,30 @@ async def interact(
                 screen,
                 connection=connection,
                 reading_width=reading_width,
+                reading_padding=reading_padding,
+                scrolloff=scrolloff,
                 column_ratios=column_ratios,
                 bookmark_file=bookmark.path(connection.url),
             )
     except _ERRORS as error:
-        state = set_message(State(), message=f"⚠ ↔ {error}")
-        queue: Queue[Event | None] = Queue()
+        state = State(message=f"⚠ ↔ {error}")
+        screen.redrawwin()
+        queue: Queue[Event] = Queue()
         async with aclosing(events(screen, queue=queue)) as updates:
-            render(
+            paint = partial(
+                render,
                 screen,
                 state=state,
                 reading_width=reading_width,
+                reading_padding=reading_padding,
+                scrolloff=scrolloff,
                 column_ratios=column_ratios,
             )
+            paint()
             async for event in updates:
                 match event:
                     case Resize(height=height, width=width):
                         resizeterm(height, width)
                     case Key(code=code) if BINDINGS.get(code) == Action.QUIT:
                         break
-                render(
-                    screen,
-                    state=state,
-                    reading_width=reading_width,
-                    column_ratios=column_ratios,
-                )
+                paint()

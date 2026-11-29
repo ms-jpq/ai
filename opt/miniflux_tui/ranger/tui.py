@@ -1,15 +1,22 @@
-from collections.abc import Iterable, Sequence
-from curses import doupdate, newpad, window
+from collections.abc import Iterable, Iterator, Sequence
+from curses import A_BOLD, A_ITALIC, A_UNDERLINE, doupdate, newpad, window
+from dataclasses import dataclass
 from itertools import accumulate, islice, pairwise
-from typing import NewType
+from sys import stdout
 from unicodedata import category
 
-Style = NewType("Style", int)
+
+@dataclass(frozen=True, slots=True)
+class Style:
+    attrs: int = 0
+    url: str = ""
+
+
 type Span = tuple[str, Style]
 type Row = Iterable[Span]
 type Rectangle = tuple[int, int, int, int]
 
-NORMAL = Style(0)
+NORMAL = Style()
 
 
 def layout(
@@ -20,15 +27,13 @@ def layout(
     header: Sequence[Row],
     footer: Sequence[Row],
 ) -> tuple[Rectangle, ...]:
-    weights = tuple(ratios)
+    weights = tuple(max(0, weight) for weight in ratios)
     header_rows = min(len(header), height)
     footer_rows = min(len(footer), height - header_rows)
     rows = height - header_rows - footer_rows
     available = max(0, width - max(0, len(weights) - 1))
     total = sum(weights) or 1
-    edges = tuple(
-        available * weight // total for weight in accumulate(weights, initial=0)
-    )
+    edges = (available * weight // total for weight in accumulate(weights, initial=0))
     return (
         (header_rows, width, 0, 0),
         *(
@@ -43,35 +48,60 @@ def _drawbox(screen: window, *, rectangle: Rectangle, lines: Iterable[Row]) -> N
     height, width, y, x = rectangle
     if height <= 0 or width <= 1:
         return
-    rows = tuple(
-        tuple(
-            (
-                "".join(
-                    " " if category(char) in {"Cc", "Cs"} else char for char in text
-                ),
-                style,
-            )
-            for text, style in spans
-        )
-        for spans in islice(lines, height)
-    )
-    capacity = max(
-        (2 * sum(len(text) for text, _ in row) + 1 for row in rows), default=1
-    )
-    pad = newpad(height, max(width, capacity))
+    rows = tuple(map(tuple, islice(lines, height)))
+    longest = max((sum(len(text) for text, _ in row) for row in rows), default=0)
+    pad = newpad(height, max(width, 2 * longest + 1))
     for row, spans in enumerate(rows):
         pad.move(row, 0)
         for text, style in spans:
-            pad.addstr(text, style)
+            visible = "".join(
+                " " if category(char) in {"Cc", "Cs"} else char for char in text
+            )
+            pad.addstr(visible, style.attrs)
     pad.resize(height, width - 1)
     pad.overwrite(screen, 0, 0, y, x, y + height - 1, x + width - 2)
 
 
-def render(
+def _span_output(span: Span) -> str:
+    match span:
+        case "", _:
+            return ""
+        case text, Style(style, url) if url:
+            text = f"\x1b]8;;{url}\x1b\\{text}\x1b]8;;\x1b\\"
+        case text, Style(style):
+            ...
+
+    codes = ";".join(
+        code
+        for flag, code in ((A_BOLD, "1"), (A_ITALIC, "3"), (A_UNDERLINE, "4"))
+        if style & flag
+    )
+    return f"\x1b[{codes}m{text}\x1b[0m" if codes else text
+
+
+def _article_output(rectangle: Rectangle, lines: Iterable[Row]) -> str:
+    height, width, y, x = rectangle
+    if width <= 1 or height <= 0:
+        return ""
+
+    def cont() -> Iterator[str]:
+        rows = iter(lines)
+        yield "\x1b7\x1b[0m"
+        for row in range(height):
+            yield f"\x1b[{y + row + 1};{x + 1}H"
+            yield from map(_span_output, next(rows, ()))
+            yield "\x1b[K"
+        yield "\x1b8"
+
+    return "".join(cont())
+
+
+def draw(
     screen: window,
     *,
     rectangles: Sequence[Rectangle],
     contents: Iterable[Iterable[Row]],
+    article_index: int | None = None,
 ) -> None:
     from curses import ACS_VLINE
 
@@ -80,7 +110,14 @@ def render(
         if rows and x + span < rectangles[0][1]:
             screen.vline(y, x + span, ACS_VLINE, rows)
 
-    for rectangle, lines in zip(rectangles, contents, strict=True):
-        _drawbox(screen, rectangle=rectangle, lines=lines)
+    output = ""
+    for index, (rectangle, lines) in enumerate(zip(rectangles, contents, strict=True)):
+        if index == article_index:
+            output = _article_output(rectangle, lines)
+        else:
+            _drawbox(screen, rectangle=rectangle, lines=lines)
     screen.noutrefresh()
     doupdate()
+    if output:
+        stdout.write(output)
+        stdout.flush()

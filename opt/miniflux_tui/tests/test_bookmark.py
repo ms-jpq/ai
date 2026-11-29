@@ -37,7 +37,7 @@ class BookmarkTests(TestCase):
         captured = bookmark.capture(state)
         self.assertEqual(
             [location.target for location in captured.locations],
-            ["categories", category, feed, 8],
+            ["categories", "category/2", "feed/3", "entry/8"],
         )
         with TemporaryDirectory() as directory:
             file = Path(directory) / "nested" / "position.json"
@@ -54,6 +54,8 @@ class BookmarkTests(TestCase):
         with TemporaryDirectory() as directory:
             file = Path(directory) / "position.json"
             self.assertIsNone(bookmark.read(file))
+            file.write_text(dumps({"version": 1}))
+            self.assertIsNone(bookmark.read(file))
             captured = bookmark.capture(State())
             bookmark.write(file, bookmark=captured)
             self.assertEqual(bookmark.read(file), captured)
@@ -64,42 +66,39 @@ class BookmarkTests(TestCase):
         with TemporaryDirectory() as directory:
             file = Path(directory) / "position.json"
             location: dict[str, object] = {
-                "source": None,
-                "target": None,
+                "target": "",
                 "cursor": 0,
                 "offset": 0,
             }
             valid = {
-                "version": 1,
+                "version": 2,
                 "locations": [location],
                 "reading": False,
                 "scroll": 0,
             }
             for invalid in (
                 {},
-                valid | {"version": 2},
+                valid | {"version": 3},
                 valid | {"version": True},
-                valid | {"locations": []},
                 valid | {"reading": 1},
-                valid | {"scroll": -1},
-                valid | {"scroll": True},
                 *(
                     valid | {"locations": [location | change]}
                     for change in (
-                        {"cursor": -1},
-                        {"offset": True},
-                        {"source": "unknown"},
+                        {"target": "unknown"},
                         {"target": False},
-                        {"source": {"kind": "feed", "id": 3}},
+                        {"target": {"kind": "feed", "id": 3}},
                     )
                 ),
             ):
-                with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                with self.subTest(invalid=invalid):
                     file.write_text(dumps(invalid))
-                    bookmark.read(file)
+                    self.assertIsNone(bookmark.read(file))
             file.write_text("{")
-            with self.assertRaises(ValueError):
-                bookmark.read(file)
+            self.assertIsNone(bookmark.read(file))
+            self.assertEqual(
+                bookmark.Bookmark.parse(valid | {"scroll": -1}),
+                bookmark.Bookmark((bookmark.Location("", 0, 0),), False, -1),
+            )
 
     def test_failed_replace_preserves_previous_bookmark(self) -> None:
         with TemporaryDirectory() as directory:

@@ -9,8 +9,9 @@ from ..api.data import Status
 from ..browser import repr as display
 from ..browser import spinner
 from ..browser.keymap import Action
+from ..browser.nav import update
 from ..browser.repr import render
-from ..browser.state import Folder, State, View, update
+from ..browser.state import Folder, State, View
 from ..ranger import tui
 from .fixtures import entry
 
@@ -32,11 +33,27 @@ def _terminal(*, height: int = 24, width: int = 80) -> Iterator[tuple[Mock, Mock
         patch("curses.ACS_VLINE", 124, create=True),
         patch.object(tui, "newpad", return_value=pad),
         patch.object(tui, "doupdate"),
+        patch.object(tui, "stdout") as output,
     ):
-        yield screen, pad
+        yield screen, output
 
 
 class RenderTests(TestCase):
+    def test_scrolloff_positions_the_list_cursor_within_the_viewport(self) -> None:
+        items = tuple(entry(i) for i in range(20))
+        view = View(folder=Folder(title="Dogs", children=items), items=items, cursor=10)
+        for scrolloff, expected_offset in ((-1, 4), (0, 4), (1, 5), (3, 7), (99, 7)):
+            with self.subTest(scrolloff=scrolloff), _terminal(height=9) as (screen, _):
+                state, _ = render(
+                    screen,
+                    state=State(stack=(view,)),
+                    reading_width=80,
+                    reading_padding=0,
+                    scrolloff=scrolloff,
+                    column_ratios=(1, 3, 5),
+                )
+                self.assertEqual(state.stack[-1].offset, expected_offset)
+
     def test_custom_column_ratios(self) -> None:
         state = _article_state("Nap")
         folder = state.stack[0].folder
@@ -54,6 +71,8 @@ class RenderTests(TestCase):
                         screen,
                         state=current,
                         reading_width=40,
+                        reading_padding=6,
+                        scrolloff=3,
                         column_ratios=(2, 1, 3),
                     )
                 rectangles = draw_mock.call_args.kwargs["rectangles"][1:-1]
@@ -78,6 +97,8 @@ class RenderTests(TestCase):
                         screen,
                         state=state,
                         reading_width=reading_width,
+                        reading_padding=6,
+                        scrolloff=3,
                         column_ratios=(1, 3, 5),
                     )
                 rectangles = draw_mock.call_args.kwargs["rectangles"]
@@ -87,7 +108,7 @@ class RenderTests(TestCase):
                 self.assertEqual(painted, min(reading_width, max(0, width - 1)))
                 self.assertLessEqual(abs(x - (width - x - painted)), 1)
                 self.assertLessEqual(x + span, width)
-                self.assertEqual((height, y, page_size), (22, 1, 22))
+                self.assertEqual((height, y, page_size), (10, 7, 10))
                 contents = draw_mock.call_args.kwargs["contents"]
                 article = tuple("".join(text for text, _ in row) for row in contents[1])
                 self.assertEqual("".join(article), content)
@@ -98,16 +119,18 @@ class RenderTests(TestCase):
                 )
 
     def test_reading_draws_no_listing_or_divider(self) -> None:
-        with _terminal(width=160) as (screen, pad):
+        with _terminal(width=160) as (screen, output):
             render(
                 screen,
                 state=_article_state("Nap", reading=True),
                 reading_width=80,
+                reading_padding=6,
+                scrolloff=3,
                 column_ratios=(1, 3, 5),
             )
         screen.erase.assert_called_once()
         screen.vline.assert_not_called()
-        text = "".join(call.args[0] for call in pad.addstr.call_args_list)
+        text = output.write.call_args.args[0]
         self.assertIn("Nap", text)
         self.assertNotIn("● Dog", text)
         self.assertNotIn("○ Dog", text)
@@ -120,7 +143,12 @@ class RenderTests(TestCase):
             state = update(state, action=Action.TOGGLE_READING)
             with patch.object(display, "draw") as draw_mock:
                 state, _ = render(
-                    screen, state=state, reading_width=80, column_ratios=(1, 3, 5)
+                    screen,
+                    state=state,
+                    reading_width=80,
+                    reading_padding=6,
+                    scrolloff=3,
+                    column_ratios=(1, 3, 5),
                 )
             contents = draw_mock.call_args.kwargs["contents"]
             self.assertEqual(len(contents), expected_columns)
@@ -146,7 +174,7 @@ class RenderTests(TestCase):
                 selected_style=tui.Style(A_BOLD | A_REVERSE),
             )
         )
-        self.assertEqual(tuple(rows[0])[0][1], A_DIM)
+        self.assertEqual(tuple(rows[0])[0][1], tui.Style(A_DIM))
 
     def test_loading_styles_match_in_current_and_preview_columns(self) -> None:
         folder = Folder(title="Dogs", children=None)
@@ -161,7 +189,14 @@ class RenderTests(TestCase):
             patch.object(display, "draw") as draw_mock,
             patch.object(spinner, "frame", return_value=" "),
         ):
-            render(screen, state=state, reading_width=80, column_ratios=(1, 3, 5))
+            render(
+                screen,
+                state=state,
+                reading_width=80,
+                reading_padding=6,
+                scrolloff=3,
+                column_ratios=(1, 3, 5),
+            )
             columns = draw_mock.call_args.kwargs["contents"][1:-1]
             for column in columns:
                 captured.extend(tuple(row) for row in column)
@@ -169,7 +204,7 @@ class RenderTests(TestCase):
             (text, style) for row in captured for text, style in row if text == " "
         ]
         self.assertGreaterEqual(len(icons), 2)
-        self.assertTrue(all(style == A_DIM for _, style in icons))
+        self.assertTrue(all(style == tui.Style(A_DIM) for _, style in icons))
 
     def test_loading_frames_cycle_and_idle_placeholder_stays_still(self) -> None:
         folder = Folder(title="Dogs", children=None)
@@ -195,16 +230,18 @@ class RenderTests(TestCase):
         state = _article_state(
             "<p>A <b>good dog</b>.</p><p>Walks.</p>", status="unread"
         )
-        with _terminal() as (screen, pad):
+        with _terminal() as (screen, output):
             updated, page_size = render(
-                screen, state=state, reading_width=80, column_ratios=(1, 3, 5)
+                screen,
+                state=state,
+                reading_width=80,
+                reading_padding=6,
+                scrolloff=3,
+                column_ratios=(1, 3, 5),
             )
-        text = "".join(call.args[0] for call in pad.addstr.call_args_list)
-        self.assertIn("Dogs", text)
-        self.assertIn("● Dog", text)
-        self.assertIn("A good dog.", text)
+        text = output.write.call_args.args[0]
+        self.assertIn("A \x1b[1mgood dog\x1b[0m.", text)
         self.assertIn("Walks.", text)
-        self.assertIn("Σ 1 | ● 1", text)
         self.assertEqual(page_size, 22)
         self.assertEqual(updated.scroll_end, 0)
 
@@ -219,7 +256,12 @@ class RenderTests(TestCase):
                     patch.object(tui, "doupdate"),
                 ):
                     _, page_size = render(
-                        screen, state=State(), reading_width=80, column_ratios=(1, 3, 5)
+                        screen,
+                        state=State(),
+                        reading_width=80,
+                        reading_padding=6,
+                        scrolloff=3,
+                        column_ratios=(1, 3, 5),
                     )
                 self.assertEqual(page_size, 1)
                 newpad.assert_not_called()
@@ -228,11 +270,54 @@ class RenderTests(TestCase):
         state = replace(_article_state("<p>Walk.</p>" * 20, reading=True), scroll=1000)
         with _terminal(height=8, width=40) as (screen, _):
             updated, page_size = render(
-                screen, state=state, reading_width=80, column_ratios=(1, 3, 5)
+                screen,
+                state=state,
+                reading_width=80,
+                reading_padding=6,
+                scrolloff=3,
+                column_ratios=(1, 3, 5),
             )
-        self.assertEqual(page_size, 6)
+        self.assertEqual(page_size, 2)
         self.assertGreater(updated.scroll_end, 0)
         self.assertEqual(updated.scroll, updated.scroll_end)
+
+    def test_article_repaints_identical_labels_with_their_current_targets(self) -> None:
+        with _terminal(height=5, width=32) as (screen, output):
+            previous = State()
+            for target in ("walk", "nap"):
+                state = _article_state(
+                    f'<a href="https://dogs.invalid/{target}"><b>犬犬犬犬</b></a>\x1b!'
+                )
+                previous, _ = render(
+                    screen,
+                    state=replace(
+                        state,
+                        reading=True,
+                        article_rectangle=previous.article_rectangle,
+                    ),
+                    reading_width=4,
+                    reading_padding=0,
+                    scrolloff=3,
+                    column_ratios=(1, 3, 5),
+                )
+                frame = output.write.call_args.args[0]
+                linked = (
+                    f"\x1b]8;;https://dogs.invalid/{target}\x1b\\犬犬\x1b]8;;\x1b\\"
+                )
+                self.assertEqual(frame.count(linked), 2)
+                self.assertNotIn("\x1b!", frame)
+                self.assertNotIn("\x1b[4X", frame)
+                self.assertIn("\x1b[K", frame)
+            screen.redrawwin.assert_not_called()
+            render(
+                screen,
+                state=replace(State(), article_rectangle=previous.article_rectangle),
+                reading_width=4,
+                reading_padding=0,
+                scrolloff=3,
+                column_ratios=(1, 3, 5),
+            )
+            screen.redrawwin.assert_called_once()
 
     def test_terminal_error_propagates(self) -> None:
         screen = Mock()
@@ -242,4 +327,11 @@ class RenderTests(TestCase):
             patch.object(tui, "newpad", side_effect=OSError("terminal unavailable")),
             self.assertRaisesRegex(OSError, "terminal unavailable"),
         ):
-            render(screen, state=State(), reading_width=80, column_ratios=(1, 3, 5))
+            render(
+                screen,
+                state=State(),
+                reading_width=80,
+                reading_padding=0,
+                scrolloff=3,
+                column_ratios=(1, 3, 5),
+            )

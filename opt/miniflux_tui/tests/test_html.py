@@ -31,38 +31,46 @@ class HtmlTests(TestCase):
             (
                 '<a href="/dog">dog</a>',
                 20,
-                ((("dog", A_UNDERLINE),), (("/dog", A_ITALIC),)),
+                ((("dog", A_UNDERLINE),),),
             ),
         )
         for html, width, expected in cases:
             with self.subTest(html=html, width=width):
-                self.assertEqual(tuple(map(tuple, rows(html, width=width))), expected)
+                actual = tuple(
+                    tuple((text, style.attrs) for text, style in row)
+                    for row in rows(html, width=width)
+                )
+                self.assertEqual(actual, expected)
 
     def test_nonpositive_width(self) -> None:
         for width in (0, -1):
             with self.subTest(width=width), self.assertRaises(ValueError):
                 tuple(rows("dog", width=width))
 
-    def test_link_destinations_on_italic_separate_lines(self) -> None:
+    def test_inline_link_destinations(self) -> None:
         cases = (
             (
                 '<a href="https://dogs.invalid/walk">Walk</a>',
-                "Walk\nhttps://dogs.invalid/walk",
+                "Walk",
+                "https://dogs.invalid/walk",
             ),
             (
                 'Before <a href="/walk"><b>Walk</b></a> after',
-                "Before Walk\nhttps://dogs.invalid/walk\nafter",
+                "Before Walk after",
+                "https://dogs.invalid/walk",
             ),
-            ('<a href="../walk">Walk</a>', "Walk\nhttps://dogs.invalid/walk"),
+            ('<a href="../walk">Walk</a>', "Walk", "https://dogs.invalid/walk"),
             (
                 '<a href="?a=1&amp;b=2">Walk</a>',
-                "Walk\nhttps://dogs.invalid/articles/dog?a=1&b=2",
+                "Walk",
+                "https://dogs.invalid/articles/dog?a=1&b=2",
             ),
-            ('<a>Walk</a> <a href="">Nap</a>', "Walk Nap"),
-            ('<a href="/walk">Walk', "Walk\nhttps://dogs.invalid/walk"),
-            ('<script><a href="/hidden">hidden</a></script>Dog', "Dog"),
+            ('<a>Walk</a> <a href="">Nap</a>', "Walk Nap", None),
+            ('<a href="/walk">Walk', "Walk", "https://dogs.invalid/walk"),
+            ('<script><a href="/hidden">hidden</a></script>Dog', "Dog", None),
+            ('<a href="/walk\x1bbad">Walk</a>', "Walk", None),
         )
-        for html, expected in cases:
+        for html, expected, target in cases:
             with self.subTest(html=html):
                 rendered = tuple(
                     tuple(row)
@@ -72,7 +80,10 @@ class HtmlTests(TestCase):
                 )
                 actual = "\n".join("".join(text for text, _ in row) for row in rendered)
                 self.assertEqual(actual, expected)
-                for row in rendered:
-                    for text, style in row:
-                        if text.startswith("https://"):
-                            self.assertEqual(style, A_ITALIC)
+                links = [
+                    (text, style.url)
+                    for row in rendered
+                    for text, style in row
+                    if style.url
+                ]
+                self.assertEqual(links, [("Walk", target)] if target else [])

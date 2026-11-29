@@ -6,7 +6,8 @@ from itertools import groupby, islice
 from operator import itemgetter
 from os import linesep
 from textwrap import wrap
-from urllib.parse import urljoin
+from unicodedata import category, east_asian_width
+from urllib.parse import urljoin, urlsplit
 
 from ..ranger.tui import NORMAL, Row, Span, Style
 
@@ -38,8 +39,29 @@ def _normalize(characters: Iterable[Span]) -> Iterator[Span]:
             if not prev_space:
                 yield " ", style
         else:
-            yield char, style
+            yield " " if category(char) in {"Cc", "Cs"} else char, style
         prev_space = is_space
+
+
+def _cell_rows(pairs: Sequence[Span], *, width: int) -> Iterator[Row]:
+    row: list[Span] = []
+    used = 0
+    for char, style in pairs:
+        if char == "\ufe0f":
+            cells = 1
+        elif category(char) in {"Mn", "Me", "Cf"}:
+            cells = 0
+        else:
+            cells = 2 if east_asian_width(char) in {"W", "F"} else 1
+        if cells > width:
+            char, cells = "�", 1
+        if used + cells > width:
+            yield _spans(row)
+            row = []
+            used = 0
+        row.append((char, style))
+        used += cells
+    yield _spans(row)
 
 
 def _wrap(spans: Iterable[Span], *, width: int) -> Iterator[Row]:
@@ -58,31 +80,30 @@ def _wrap(spans: Iterable[Span], *, width: int) -> Iterator[Row]:
         for line in wrap(normalized, width=width) or ("",):
             while start < len(normalized) and normalized[start] == " ":
                 start += 1
-            yield _spans(pairs[start : start + len(line)])
+            yield from _cell_rows(pairs[start : start + len(line)], width=width)
             start += len(line)
+
+
+def _target(href: str, *, base_url: str) -> str:
+    if not href.strip() or any(
+        category(char) in {"Cc", "Cs"} for char in href + base_url
+    ):
+        return ""
+    try:
+        target = urljoin(base_url, href.strip()).replace(" ", "%20")
+        if urlsplit(target).scheme in {"http", "https", "mailto"}:
+            return target
+    except ValueError:
+        pass
+    return ""
 
 
 def _parse(html: str, *, base_url: str) -> Iterator[Span]:
     parts: list[Span] = []
-    stack: list[tuple[str, Style, str | None]] = []
+    stack: list[tuple[str, Style]] = []
     hidden = 0
 
-    def close_tags(index: int) -> None:
-        for _, _, href in reversed(stack[index:]):
-            if href and href.strip():
-                parts.append(
-                    (
-                        linesep + urljoin(base_url, href.strip()) + linesep,
-                        Style(A_ITALIC),
-                    )
-                )
-        del stack[index:]
-
     class _HTML(HTMLParser):
-        def close(self) -> None:
-            super().close()
-            close_tags(0)
-
         def handle_starttag(
             self, tag: str, attrs: list[tuple[str, str | None]]
         ) -> None:
@@ -93,9 +114,13 @@ def _parse(html: str, *, base_url: str) -> Iterator[Span]:
                 if tag in _VOID_TAGS or tag in _BLOCK_TAGS:
                     parts.append((linesep, NORMAL))
                 if tag in _STYLES:
-                    _, style, _ = stack[-1] if stack else ("", NORMAL, None)
-                    href = dict(attrs).get("href") if tag == "a" else None
-                    stack.append((tag, Style(style | _STYLES[tag]), href))
+                    style = stack[-1][1] if stack else NORMAL
+                    url = (
+                        _target(dict(attrs).get("href") or "", base_url=base_url)
+                        if tag == "a"
+                        else style.url
+                    )
+                    stack.append((tag, Style(style.attrs | _STYLES[tag].attrs, url)))
 
         def handle_endtag(self, tag: str) -> None:
             nonlocal hidden
@@ -105,15 +130,14 @@ def _parse(html: str, *, base_url: str) -> Iterator[Span]:
                 if tag in _BLOCK_TAGS:
                     parts.append((linesep, NORMAL))
                 for index in range(len(stack) - 1, -1, -1):
-                    opened_tag, _, _ = stack[index]
+                    opened_tag, _ = stack[index]
                     if opened_tag == tag:
-                        close_tags(index)
+                        del stack[index:]
                         break
 
         def handle_data(self, data: str) -> None:
             if not hidden:
-                _, style, _ = stack[-1] if stack else ("", NORMAL, None)
-                parts.append((data, style))
+                parts.append((data, stack[-1][1] if stack else NORMAL))
 
     with closing(_HTML()) as parser:
         parser.feed(html)

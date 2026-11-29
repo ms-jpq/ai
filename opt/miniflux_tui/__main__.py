@@ -1,4 +1,4 @@
-from argparse import ArgumentParser, ArgumentTypeError, Namespace
+from argparse import ArgumentParser, Namespace
 from asyncio import run
 from contextlib import suppress
 from curses import curs_set, error, use_default_colors, window, wrapper
@@ -11,6 +11,8 @@ def _run(
     *,
     url: str,
     reading_width: int,
+    reading_padding: int,
+    scrolloff: int,
     column_ratios: tuple[int, int, int],
 ) -> None:
     screen.keypad(True)
@@ -21,30 +23,42 @@ def _run(
         use_default_colors()
     run(
         interact(
-            screen, url=url, reading_width=reading_width, column_ratios=column_ratios
+            screen,
+            url=url,
+            reading_width=reading_width,
+            reading_padding=reading_padding,
+            scrolloff=scrolloff,
+            column_ratios=column_ratios,
         )
     )
-
-
-def _positive_int(value: str) -> int:
-    number = int(value)
-    if number <= 0:
-        raise ArgumentTypeError("must be a positive integer")
-    return number
 
 
 def _parse_args() -> Namespace:
     parser = ArgumentParser()
     parser.add_argument("url")
     parser.add_argument(
+        "--scrolloff",
+        type=int,
+        default=3,
+        metavar="ROWS",
+        help="keep this many rows above and below the list cursor when possible (default: %(default)s)",
+    )
+    parser.add_argument(
+        "--reading-padding",
+        type=int,
+        default=3,
+        metavar="ROWS",
+        help="blank rows above and below the article in single-column mode (default: %(default)s)",
+    )
+    parser.add_argument(
         "--reading-width",
-        type=_positive_int,
+        type=int,
         default=80,
         help="maximum article width in reading mode (default: %(default)s)",
     )
     parser.add_argument(
         "--column-ratios",
-        type=_positive_int,
+        type=int,
         nargs=3,
         default=(1, 3, 5),
         metavar=("PARENT", "CURRENT", "PREVIEW"),
@@ -61,6 +75,8 @@ def _main() -> None:
             _run,
             url=args.url,
             reading_width=args.reading_width,
+            reading_padding=args.reading_padding,
+            scrolloff=args.scrolloff,
             column_ratios=(parent, current, preview),
         )
 

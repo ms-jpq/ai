@@ -5,8 +5,8 @@ from unittest.mock import AsyncMock, Mock, patch
 from ..api import endpoints
 from ..api.client import Client
 from ..api.data import Category, Entry, Feed, Status
-from ..browser import nav
-from ..browser.state import BATCH_SIZE, Source
+from ..browser import nav, paging
+from ..browser.state import Source
 from .fixtures import entry
 
 
@@ -28,7 +28,9 @@ class FetchTests(IsolatedAsyncioTestCase):
             endpoints, "categories", new=AsyncMock(return_value=(category,))
         ) as categories:
             self.assertEqual(
-                await anext(nav.fetch(nav.folder("categories"), connection=connection)),
+                await anext(
+                    paging.fetch(nav.folder("categories"), connection=connection)
+                ),
                 (nav.folder(category),),
             )
             categories.assert_awaited_once_with(connection)
@@ -36,7 +38,7 @@ class FetchTests(IsolatedAsyncioTestCase):
             endpoints, "feeds", new=AsyncMock(return_value=(feed,))
         ) as feeds:
             self.assertEqual(
-                await anext(nav.fetch(nav.folder(category), connection=connection)),
+                await anext(paging.fetch(nav.folder(category), connection=connection)),
                 (nav.folder(feed),),
             )
             feeds.assert_awaited_once_with(connection, category_id=1)
@@ -64,20 +66,27 @@ class FetchTests(IsolatedAsyncioTestCase):
                 endpoints, "entries", side_effect=entries
             ) as fetch:
                 self.assertEqual(
-                    await anext(nav.fetch(nav.folder(source), connection=connection)),
+                    await anext(
+                        paging.fetch(nav.folder(source), connection=connection)
+                    ),
                     (entry(1),),
                 )
                 fetch.assert_called_once_with(
-                    connection, resource=resource, statuses=statuses, limit=BATCH_SIZE
+                    connection,
+                    resource=resource,
+                    statuses=statuses,
+                    limit=paging.BATCH_SIZE,
                 )
 
     async def test_empty_and_failed_catalog(self) -> None:
         connection: Client = Mock(spec=Client)
         folder = nav.folder("categories")
         with patch.object(endpoints, "categories", new=AsyncMock(return_value=())):
-            self.assertEqual(await anext(nav.fetch(folder, connection=connection)), ())
+            self.assertEqual(
+                await anext(paging.fetch(folder, connection=connection)), ()
+            )
         with patch.object(
             endpoints, "categories", new=AsyncMock(side_effect=OSError("offline"))
         ):
             with self.assertRaisesRegex(OSError, "offline"):
-                await anext(nav.fetch(folder, connection=connection))
+                await anext(paging.fetch(folder, connection=connection))

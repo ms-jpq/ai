@@ -1,5 +1,4 @@
-from asyncio import Queue, wait_for
-from collections.abc import AsyncIterator
+from asyncio import wait_for
 from curses import window
 from dataclasses import replace
 from unittest import IsolatedAsyncioTestCase
@@ -9,8 +8,7 @@ from ..api.client import Client
 from ..api.data import Category, Entry, Feed
 from ..browser import run
 from ..browser.state import Folder, Source, State, View
-from ..ranger.events import Event, Key
-from .fixtures import record_frames
+from .fixtures import key_events, record_frames
 
 
 class LinkKeysTests(IsolatedAsyncioTestCase):
@@ -72,14 +70,6 @@ class LinkKeysTests(IsolatedAsyncioTestCase):
                     message="",
                 )
 
-                async def events(
-                    screen: window, *, queue: Queue[Event | None]
-                ) -> AsyncIterator[Event | None]:
-                    yield await queue.get()
-                    yield Key(code=ord(key))
-                    yield await queue.get()
-                    yield Key(code=ord("q"))
-
                 connection: Client = Mock(
                     spec=Client, url="https://reader.invalid/miniflux/"
                 )
@@ -90,7 +80,7 @@ class LinkKeysTests(IsolatedAsyncioTestCase):
                 with (
                     record_frames() as frames,
                     patch.object(run, "initialize", return_value=initial),
-                    patch.object(run, "events", new=events),
+                    key_events(None, key, None),
                     patch.object(run, "open_new_tab", new=browser),
                 ):
                     await wait_for(
@@ -98,6 +88,8 @@ class LinkKeysTests(IsolatedAsyncioTestCase):
                             Mock(spec=window),
                             connection=connection,
                             reading_width=80,
+                            reading_padding=0,
+                            scrolloff=3,
                             column_ratios=(1, 3, 5),
                         ),
                         timeout=2,
@@ -108,16 +100,10 @@ class LinkKeysTests(IsolatedAsyncioTestCase):
                 self.assertEqual(bool(frames[-1].message), result is not True)
 
     async def test_link_keys_on_empty_list_do_nothing(self) -> None:
-        async def events(
-            screen: window, *, queue: Queue[Event | None]
-        ) -> AsyncIterator[Event | None]:
-            for key in "ocOq":
-                yield Key(code=ord(key))
-
         initial = State()
         with (
             patch.object(run, "initialize", return_value=initial),
-            patch.object(run, "events", new=events),
+            key_events("ocOq"),
             patch.object(run, "render", return_value=(initial, 10)),
             patch.object(run, "open_new_tab") as browser,
         ):
@@ -125,6 +111,8 @@ class LinkKeysTests(IsolatedAsyncioTestCase):
                 Mock(spec=window),
                 connection=Mock(spec=Client),
                 reading_width=80,
+                reading_padding=0,
+                scrolloff=3,
                 column_ratios=(1, 3, 5),
             )
         browser.assert_not_called()
@@ -140,12 +128,6 @@ class LinkKeysTests(IsolatedAsyncioTestCase):
             (Feed(id=3, title="Dogs", category_id=2), "/feed/3/entries"),
         )
 
-        async def events(
-            screen: window, *, queue: Queue[Event | None]
-        ) -> AsyncIterator[Event | None]:
-            for key in "ocOq":
-                yield Key(code=ord(key))
-
         for source, resource in cases:
             with self.subTest(source=source):
                 folder = Folder(title="Dogs", children=(), source=source)
@@ -153,7 +135,7 @@ class LinkKeysTests(IsolatedAsyncioTestCase):
                 initial = State(stack=(View(folder=root, items=(folder,)),))
                 with (
                     patch.object(run, "initialize", return_value=initial),
-                    patch.object(run, "events", new=events),
+                    key_events("ocOq"),
                     patch.object(run, "render", return_value=(initial, 10)),
                     patch.object(run, "open_new_tab", return_value=True) as browser,
                 ):
@@ -163,6 +145,8 @@ class LinkKeysTests(IsolatedAsyncioTestCase):
                             spec=Client, url="https://reader.invalid/miniflux/"
                         ),
                         reading_width=80,
+                        reading_padding=0,
+                        scrolloff=3,
                         column_ratios=(1, 3, 5),
                     )
                 self.assertEqual(

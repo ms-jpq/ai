@@ -1,20 +1,39 @@
-from dataclasses import dataclass
+from contextlib import suppress
+from dataclasses import asdict, dataclass
 from hashlib import sha256
-from json import dump, loads
+from json import JSONDecodeError, dump, loads
 from pathlib import Path
+from re import fullmatch
 from tempfile import NamedTemporaryFile
-from typing import Literal, TypedDict
+from typing import Self
 
 from ..api.data import Category, Entry, Feed
-from .state import Folder, Source, State, View, selected
+from .state import Folder, State, View, selected
 
 
 @dataclass(frozen=True, slots=True)
 class Location:
-    source: Source | None
-    target: Source | int | None
+    target: str
     cursor: int
     offset: int
+
+    @classmethod
+    def parse(cls, value: object) -> Self | None:
+        match value:
+            case {
+                "target": str(target),
+                "cursor": int(cursor),
+                "offset": int(offset),
+            } if fullmatch(
+                r"(?:all|unread|history|categories|(?:entry|category|feed)/-?[0-9]+)?",
+                target,
+            ):
+                return cls(
+                    target=target,
+                    cursor=cursor,
+                    offset=offset,
+                )
+        return None
 
 
 @dataclass(frozen=True, slots=True)
@@ -23,50 +42,46 @@ class Bookmark:
     reading: bool
     scroll: int
 
-
-class _Category(TypedDict):
-    kind: Literal["category"]
-    id: int
-    title: str
-
-
-class _Feed(TypedDict):
-    kind: Literal["feed"]
-    id: int
-    title: str
-    category_id: int
-
-
-type _Reference = str | int | _Category | _Feed | None
-
-
-class _Location(TypedDict):
-    source: _Reference
-    target: _Reference
-    cursor: int
-    offset: int
+    @classmethod
+    def parse(cls, value: object) -> Self | None:
+        match value:
+            case {
+                "version": 2,
+                "locations": list(locations),
+                "reading": bool(reading),
+                "scroll": int(scroll),
+            }:
+                parsed = []
+                for item in locations:
+                    if (location := Location.parse(item)) is None:
+                        return None
+                    parsed.append(location)
+                return cls(
+                    locations=tuple(parsed),
+                    reading=reading,
+                    scroll=scroll,
+                )
+        return None
 
 
-class _Bookmark(TypedDict):
-    version: Literal[1]
-    locations: list[_Location]
-    reading: bool
-    scroll: int
+def item_key(item: Folder | Entry | None) -> str:
+    match item:
+        case Entry(id=identifier):
+            return f"entry/{identifier}"
+        case Folder(source=Category(id=identifier)):
+            return f"category/{identifier}"
+        case Folder(source=Feed(id=identifier)):
+            return f"feed/{identifier}"
+        case Folder(source=str(source)):
+            return source
+        case _:
+            return ""
 
 
 def capture(state: State) -> Bookmark:
     def location(view: View) -> Location:
-        target: Source | int | None
-        match selected(view):
-            case Entry(id=identifier):
-                target = identifier
-            case Folder(source=source):
-                target = source
-            case None:
-                target = None
         return Location(
-            source=view.folder.source,
-            target=target,
+            target=item_key(selected(view)),
             cursor=view.cursor,
             offset=view.offset,
         )
@@ -83,104 +98,14 @@ def path(url: str) -> Path:
     return Path(__file__).resolve().parents[3] / "var" / "miniflux-tui" / name
 
 
-def _encode(value: Source | int | None) -> _Reference:
-    match value:
-        case Category(id=identifier, title=title):
-            return {"kind": "category", "id": identifier, "title": title}
-        case Feed(id=identifier, title=title, category_id=category_id):
-            return {
-                "kind": "feed",
-                "id": identifier,
-                "title": title,
-                "category_id": category_id,
-            }
-        case _:
-            return value
-
-
-def _source(value: object) -> Source | None:
-    match value:
-        case None | "all" | "unread" | "history" | "categories":
-            return value
-        case {"kind": "category", "id": int(identifier), "title": str(title)} if (
-            type(identifier) is int
-        ):
-            return Category(id=identifier, title=title)
-        case {
-            "kind": "feed",
-            "id": int(identifier),
-            "title": str(title),
-            "category_id": int(category_id),
-        } if (
-            type(identifier) is int and type(category_id) is int
-        ):
-            return Feed(id=identifier, title=title, category_id=category_id)
-        case _:
-            raise ValueError("Invalid bookmark source")
-
-
-def _location(value: object) -> Location:
-    match value:
-        case {
-            "source": source,
-            "target": target,
-            "cursor": int(cursor),
-            "offset": int(offset),
-        } if (
-            type(cursor) is int and type(offset) is int and cursor >= 0 and offset >= 0
-        ):
-            return Location(
-                source=_source(source),
-                target=target if type(target) is int else _source(target),
-                cursor=cursor,
-                offset=offset,
-            )
-        case _:
-            raise ValueError("Invalid bookmark location")
-
-
 def read(file: Path) -> Bookmark | None:
-    try:
-        text = file.read_text(encoding="utf-8")
-    except FileNotFoundError:
-        return None
-    match loads(text):
-        case {
-            "version": int(version),
-            "locations": list(locations),
-            "reading": bool(reading),
-            "scroll": int(scroll),
-        } if (
-            type(version) is int
-            and version == 1
-            and locations
-            and type(scroll) is int
-            and scroll >= 0
-        ):
-            return Bookmark(
-                locations=tuple(map(_location, locations)),
-                reading=reading,
-                scroll=scroll,
-            )
-        case _:
-            raise ValueError("Invalid bookmark")
+    with suppress(FileNotFoundError, JSONDecodeError, UnicodeDecodeError):
+        return Bookmark.parse(loads(file.read_text(encoding="utf-8")))
+    return None
 
 
 def write(file: Path, *, bookmark: Bookmark) -> None:
-    payload: _Bookmark = {
-        "version": 1,
-        "locations": [
-            {
-                "source": _encode(location.source),
-                "target": _encode(location.target),
-                "cursor": location.cursor,
-                "offset": location.offset,
-            }
-            for location in bookmark.locations
-        ],
-        "reading": bookmark.reading,
-        "scroll": bookmark.scroll,
-    }
+    payload = {"version": 2, **asdict(bookmark)}
     file.parent.mkdir(parents=True, exist_ok=True)
     temporary = NamedTemporaryFile(
         mode="w", encoding="utf-8", dir=file.parent, delete=False

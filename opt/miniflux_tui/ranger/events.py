@@ -1,3 +1,4 @@
+import curses
 from asyncio import Queue, get_running_loop
 from collections.abc import AsyncGenerator
 from contextlib import ExitStack, suppress
@@ -5,8 +6,6 @@ from curses import (
     BUTTON4_PRESSED,
     BUTTON5_PRESSED,
     KEY_DOWN,
-    KEY_MOUSE,
-    KEY_RESIZE,
     KEY_UP,
     error,
     getmouse,
@@ -30,25 +29,25 @@ class Resize:
     width: int
 
 
-type Event = Key | Resize
+type Event = Key | Resize | None
 
 
-async def events[T](
-    screen: window, *, queue: Queue[Event | T]
-) -> AsyncGenerator[Event | T]:
+async def events(screen: window, *, queue: Queue[Event]) -> AsyncGenerator[Event]:
     fd = stdin.fileno()
 
     def on_input() -> None:
         while (key := screen.getch()) != -1:
             match key:
-                case _ if key == KEY_MOUSE:
+                case curses.KEY_MOUSE:
                     with suppress(error):
                         _, _, _, _, buttons = getmouse()
                         if buttons & BUTTON4_PRESSED:
                             queue.put_nowait(Key(code=KEY_UP))
                         elif buttons & BUTTON5_PRESSED:
                             queue.put_nowait(Key(code=KEY_DOWN))
-                case _ if key != KEY_RESIZE:
+                case curses.KEY_RESIZE:
+                    continue
+                case _:
                     queue.put_nowait(Key(code=key))
 
     def on_resize() -> None:

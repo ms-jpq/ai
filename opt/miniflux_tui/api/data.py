@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, Self
 
 type Status = Literal["read", "unread"]
 
@@ -9,12 +9,32 @@ class Category:
     id: int
     title: str
 
+    @classmethod
+    def parse(cls, value: object) -> Self:
+        match value:
+            case {"id": int(id), "title": str(title)}:
+                return cls(id=id, title=title)
+            case _:
+                assert False, value
+
 
 @dataclass(frozen=True, slots=True)
 class Feed:
     id: int
     title: str
     category_id: int
+
+    @classmethod
+    def parse(cls, value: object) -> Self:
+        match value:
+            case {
+                "id": int(id),
+                "title": str(title),
+                "category": {"id": int(category)},
+            }:
+                return cls(id=id, title=title, category_id=category)
+            case _:
+                assert False, value
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,58 +47,27 @@ class Entry:
     url: str = ""
     comments_url: str = ""
 
-
-def parse_array(value: object) -> list[object]:
-    match value:
-        case list():
-            return value
-        case _:
-            assert False, value
-
-
-def parse_category(value: object) -> Category:
-    match value:
-        case {"id": int(id), "title": str(title)}:
-            return Category(id=id, title=title)
-        case _:
-            assert False, value
-
-
-def parse_feed(value: object) -> Feed:
-    match value:
-        case {
-            "id": int(id),
-            "title": str(title),
-            "category": {"id": int(category)},
-        }:
-            return Feed(id=id, title=title, category_id=category)
-        case _:
-            assert False, value
-
-
-def parse_entry(value: object) -> Entry:
-    match value:
-        case {
-            "id": int(id),
-            "title": str(title),
-            "content": str(content),
-            "status": ("read" | "unread") as status,
-            "feed": {"title": str(feed)},
-            **links,
-        }:
-            match links.get("url", ""), links.get("comments_url", ""):
-                case str(url), str(comments_url):
-                    ...
-                case invalid:
-                    assert False, invalid
-            return Entry(
-                id=id,
-                title=title,
-                content=content,
-                status=status,
-                feed_title=feed,
-                url=url,
-                comments_url=comments_url,
-            )
-        case _:
-            assert False, value
+    @classmethod
+    def parse(cls, value: object) -> Self:
+        match value:
+            case {
+                "id": int(id),
+                "title": str(title),
+                "content": str(content),
+                "status": ("read" | "unread") as status,
+                "feed": {"title": str(feed)},
+                **links,
+            }:
+                url = links.get("url")
+                comments = links.get("comments_url")
+                return cls(
+                    id=id,
+                    title=title,
+                    content=content,
+                    status=status,
+                    feed_title=feed,
+                    url=url if isinstance(url, str) else "",
+                    comments_url=comments if isinstance(comments, str) else "",
+                )
+            case _:
+                assert False, value

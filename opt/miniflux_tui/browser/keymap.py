@@ -29,6 +29,8 @@ class Action(Enum):
     VISUAL = auto()
     CANCEL = auto()
     READ_NEXT = auto()
+    MARK_AND_DOWN = auto()
+    MARK_AND_UP = auto()
     TOGGLE_READ = auto()
 
 
@@ -51,6 +53,8 @@ _KEYS = {
     Action.VISUAL: (ord("v"),),
     Action.CANCEL: (ord("\x1b"),),
     Action.READ_NEXT: (ord("n"),),
+    Action.MARK_AND_DOWN: (ord("J"),),
+    Action.MARK_AND_UP: (ord("K"),),
     Action.TOGGLE_READ: (ord(" "),),
 }
 

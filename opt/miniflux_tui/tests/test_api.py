@@ -9,10 +9,23 @@ from urllib.request import OpenerDirector
 
 from ..api import endpoints
 from ..api.client import Client, request
-from ..api.data import Entry, parse_entry
+from ..api.data import Entry
 
 
 class ApiTests(IsolatedAsyncioTestCase):
+    async def test_catalog_endpoints_require_arrays_of_valid_records(self) -> None:
+        invalid: tuple[object, ...] = ({}, [{}])
+        for fetch in (endpoints.categories, endpoints.feeds):
+            for payload in invalid:
+                with (
+                    self.subTest(endpoint=fetch.__name__, payload=payload),
+                    patch.object(
+                        endpoints, "request", new=AsyncMock(return_value=payload)
+                    ),
+                    self.assertRaises(AssertionError),
+                ):
+                    await fetch(Mock())
+
     async def test_fetch_entry_preserves_read_status_and_links(self) -> None:
         client = Mock()
         payload = {
@@ -76,12 +89,13 @@ class ApiTests(IsolatedAsyncioTestCase):
             },
         ):
             with self.subTest(links=links):
-                entry = parse_entry(payload | links)
+                entry = Entry.parse(payload | links)
                 self.assertEqual(entry.url, links.get("url", ""))
                 self.assertEqual(entry.comments_url, links.get("comments_url", ""))
         for invalid in ({"comments_url": 3}, {"url": None}):
-            with self.subTest(invalid=invalid), self.assertRaises(AssertionError):
-                parse_entry(payload | invalid)
+            with self.subTest(invalid=invalid):
+                entry = Entry.parse(payload | invalid)
+                self.assertEqual((entry.url, entry.comments_url), ("", ""))
 
     async def test_pagination(self) -> None:
         entry = {

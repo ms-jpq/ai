@@ -3,24 +3,47 @@ from dataclasses import replace
 from unittest import TestCase
 
 from ..browser.keymap import Action, resolve
+from ..browser.nav import update
+from ..browser.paging import BATCH_SIZE, append_page, fail_load
 from ..browser.state import (
-    BATCH_SIZE,
     Folder,
     State,
     View,
-    append_page,
-    fail_load,
+    apply_entry_statuses,
     initialize,
     preview_view,
     refresh_preview,
     selected,
     selection,
-    update,
 )
 from .fixtures import entry
 
 
 class StateTests(TestCase):
+    def test_shift_j_and_k_mark_the_departing_entry_in_either_mode(self) -> None:
+        items = (entry(1), entry(2), entry(3))
+        folder = Folder(title="Dogs", children=items)
+        for reading in (False, True):
+            for key, start, end in (("J", 1, 2), ("K", 1, 0), ("J", 2, 2), ("K", 0, 0)):
+                with self.subTest(reading=reading, key=key, start=start):
+                    view = View(folder=folder, items=items, cursor=start)
+                    state = State(stack=(view,), reading=reading, scroll=4)
+                    action, _ = resolve(ord(key), prefix=False)
+                    assert action is not None
+                    result = update(state, action=action)
+                    self.assertEqual(result.stack[-1].cursor, end)
+                    self.assertEqual(result.read, {items[start].id})
+                    self.assertEqual(result.reading, reading)
+                    self.assertEqual(result.scroll, 4 if start == end else 0)
+
+    def test_server_status_preserves_pending_and_unrelated_entries(self) -> None:
+        state = State(read=frozenset({1, 2, 4}))
+        items = (entry(1), entry(2), replace(entry(3), status="read"))
+        self.assertEqual(
+            apply_entry_statuses(state, items, pending={1}).read, {1, 3, 4}
+        )
+        self.assertEqual(apply_entry_statuses(state, items).read, {3, 4})
+
     def test_enter_toggles_article_reading_without_losing_position(self) -> None:
         for key in (ord("\n"), ord("\r"), KEY_ENTER):
             with self.subTest(key=key):
