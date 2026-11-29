@@ -22,7 +22,7 @@ apply_patch <<'PATCH'
 +She likes slow walks and fast exits.
 
 *** Add File: notes.txt
-Optimization happened. Nobody improved.
++Optimization happened. Nobody improved.
 
 *** Delete File: no-dogs.txt
 *** End Patch
