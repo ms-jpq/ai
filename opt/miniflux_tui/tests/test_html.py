@@ -32,7 +32,7 @@ class HtmlTests(TestCase):
             (
                 "<blockquote><ol><li>one two</li><li>three</li></ol></blockquote>",
                 10,
-                ["│ 1. one", "│    two", "│ 2. three"],
+                ["| 1. one", "|    two", "| 2. three"],
             ),
             ("<pre>if x:\n\ty()\n\nend</pre>", 10, ["if x:", "    y()", "", "end"]),
             ("<blockquote>犬</blockquote>", 1, ["�"]),

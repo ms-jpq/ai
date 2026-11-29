@@ -40,9 +40,9 @@ class StateTests(TestCase):
         state = State(read=frozenset({1, 2, 4}))
         items = (entry(1), entry(2), replace(entry(3), status="read"))
         self.assertEqual(
-            apply_entry_statuses(state, items, pending={1}).read, {1, 3, 4}
+            apply_entry_statuses(state, items=items, pending={1}).read, {1, 3, 4}
         )
-        self.assertEqual(apply_entry_statuses(state, items).read, {3, 4})
+        self.assertEqual(apply_entry_statuses(state, items=items).read, {3, 4})
 
     def test_enter_toggles_article_reading_without_losing_position(self) -> None:
         for key in (ord("\n"), ord("\r"), KEY_ENTER):

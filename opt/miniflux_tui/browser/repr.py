@@ -7,7 +7,18 @@ from typing import TypedDict, Unpack
 
 from ..api.data import Entry
 from ..ranger.html import rows as html_rows
-from ..ranger.tui import NORMAL, Rectangle, Row, Style, centered_column, draw, layout
+from ..ranger.html import wrap_spans
+from ..ranger.tui import (
+    LINE_ART,
+    NORMAL,
+    Rectangle,
+    Row,
+    Span,
+    Style,
+    centered_column,
+    draw,
+    layout,
+)
 from . import spinner
 from .catalog import Folder
 from .state import State, View, preview_view, selected, selection, unread
@@ -20,7 +31,16 @@ class DisplayOptions(TypedDict):
     column_ratios: tuple[int, int, int]
 
 
-_article_rows = lru_cache(maxsize=1)(html_rows)
+@lru_cache(maxsize=1)
+def _article_rows(
+    content: str, *, title: str, width: int, base_url: str
+) -> tuple[tuple[Span, ...], ...]:
+    body = html_rows(content, width=width, base_url=base_url)
+    if not (headline := " ".join(title.split())):
+        return body
+    lines = wrap_spans(((headline, Style(A_BOLD)),), width=width)
+    rule = (("-" * width, LINE_ART),)
+    return (*map(tuple, islice(lines, 2)), (), rule, (), *body)
 
 
 def _fit(
@@ -139,8 +159,6 @@ def render(
     view = state.stack[-1]
     item = selected(view)
     breadcrumb = " / ".join(view.folder.title for view in state.stack)
-    if state.reading and isinstance(item, Entry):
-        breadcrumb = f"{breadcrumb} / {item.title}"
     header = (((breadcrumb, Style(A_BOLD)),),)
     footer = (
         (
@@ -151,7 +169,12 @@ def render(
     *_, (rows, span, _, _), _ = rectangles
     rows, span = max(1, rows), max(1, span - 1)
     article_rows = (
-        _article_rows(item.content, width=span, base_url=item.url)
+        _article_rows(
+            item.content,
+            title=item.title if state.reading else "",
+            width=span,
+            base_url=item.url,
+        )
         if isinstance(item, Entry)
         else None
     )

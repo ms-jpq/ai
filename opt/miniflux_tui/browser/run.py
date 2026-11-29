@@ -82,7 +82,7 @@ async def _interact(
         try:
             async with lock:
                 items = await paging.read_page(view, pages=pages, connection=connection)
-                state = apply_entry_statuses(state, items, pending=writes.keys())
+                state = apply_entry_statuses(state, items=items, pending=writes.keys())
                 state = paging.append_page(state, items=items, token=view.token)
         except _ERRORS as error:
             state = paging.fail_load(

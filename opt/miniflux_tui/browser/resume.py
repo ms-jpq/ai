@@ -71,7 +71,7 @@ async def restore(saved: Bookmark, *, connection: Client) -> tuple[State, paging
             state.stack[-1], location=location, connection=connection, pages=pages
         )
         state = replace(state, stack=(*state.stack[:-1], view))
-        state = apply_entry_statuses(state, view.items)
+        state = apply_entry_statuses(state, items=view.items)
         if not found:
             break
         if len(state.stack) < len(saved.locations):

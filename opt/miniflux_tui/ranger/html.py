@@ -1,5 +1,5 @@
 from collections.abc import Iterable, Iterator, Sequence
-from contextlib import closing
+from contextlib import closing, suppress
 from curses import A_BOLD, A_ITALIC, A_UNDERLINE
 from dataclasses import dataclass
 from html.parser import HTMLParser
@@ -9,7 +9,7 @@ from textwrap import wrap
 from unicodedata import category, east_asian_width
 from urllib.parse import urljoin, urlsplit
 
-from .tui import NORMAL, Row, Span, Style, visible_char
+from .tui import LINE_ART, NORMAL, Row, Span, Style, visible_char
 
 _BLOCK_TAGS = {
     **dict.fromkeys(("p", "div", "ul", "ol", "li", "blockquote", "pre"), 0),
@@ -63,7 +63,7 @@ def _cell_rows(pairs: Sequence[Span], *, width: int) -> Iterator[Row]:
     yield _spans(row)
 
 
-def _wrap(parts: Sequence[Span], *, width: int) -> Iterator[Row]:
+def wrap_spans(parts: Sequence[Span], *, width: int) -> Iterator[Row]:
     text = "".join(text for text, _ in parts)
     offset = len(text) - len(text.lstrip())
     characters = islice(
@@ -87,12 +87,10 @@ def _target(href: str, *, base_url: str) -> str:
         category(char) in {"Cc", "Cs"} for char in href + base_url
     ):
         return ""
-    try:
+    with suppress(ValueError):
         target = urljoin(base_url, href.strip()).replace(" ", "%20")
         if urlsplit(target).scheme in {"http", "https", "mailto"}:
             return target
-    except ValueError:
-        pass
     return ""
 
 
@@ -104,10 +102,10 @@ class _Tag:
     number: int = 0
 
 
-def _marker(tag: str, stack: Sequence[_Tag]) -> str:
+def _marker(tag: str, *, stack: Sequence[_Tag]) -> str:
     match tag:
         case "blockquote":
-            return "│ "
+            return "| "
         case "li":
             for parent in reversed(stack):
                 match parent.name:
@@ -157,9 +155,13 @@ def rows(html: str, *, width: int, base_url: str = "") -> tuple[tuple[Span, ...]
                 if opened.name == "li":
                     opened.prefix = " " * len(opened.prefix)
             continuation = "".join(tag.prefix for tag in stack)[:limit]
-            wrap_block = _code if pre else _wrap
+            wrap_block = _code if pre else wrap_spans
             for row in wrap_block(parts, width=width - len(prefix)):
-                output.append(((prefix, NORMAL), *row) if prefix else tuple(row))
+                output.append(
+                    ((prefix, LINE_ART if "|" in prefix else NORMAL), *row)
+                    if prefix
+                    else tuple(row)
+                )
                 prefix = continuation
         parts.clear()
         gap |= tag not in {"li", "div"}
@@ -186,7 +188,9 @@ def rows(html: str, *, width: int, base_url: str = "") -> tuple[tuple[Span, ...]
                 )
                 stack.append(
                     _Tag(
-                        tag, Style(style.attrs | _ATTRS[tag], url), _marker(tag, stack)
+                        tag,
+                        style=Style(style.attrs | _ATTRS[tag], url=url),
+                        prefix=_marker(tag, stack=stack),
                     )
                 )
 
@@ -212,4 +216,4 @@ def rows(html: str, *, width: int, base_url: str = "") -> tuple[tuple[Span, ...]
         parser.feed(html)
 
     flush()
-    return tuple(output) if output else tuple(map(tuple, _wrap((), width=width)))
+    return tuple(output) if output else tuple(map(tuple, wrap_spans((), width=width)))

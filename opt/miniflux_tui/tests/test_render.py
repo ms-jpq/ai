@@ -1,6 +1,6 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
-from curses import A_BOLD, A_DIM, A_REVERSE
+from curses import A_ALTCHARSET, A_BOLD, A_DIM, A_REVERSE
 from dataclasses import replace
 from unittest import TestCase
 from unittest.mock import Mock, patch
@@ -31,7 +31,8 @@ def _terminal(*, height: int = 24, width: int = 80) -> Iterator[tuple[Mock, Mock
     screen.getmaxyx.return_value = height, width
     pad = Mock()
     with (
-        patch("curses.ACS_VLINE", 124, create=True),
+        patch("curses.ACS_HLINE", ord("-"), create=True),
+        patch("curses.ACS_VLINE", ord("|"), create=True),
         patch.object(tui, "newpad", return_value=pad),
         patch.object(tui, "doupdate"),
         patch.object(tui, "stdout") as output,
@@ -40,17 +41,41 @@ def _terminal(*, height: int = 24, width: int = 80) -> Iterator[tuple[Mock, Mock
 
 
 class RenderTests(TestCase):
+    def test_article_lines_use_terminal_graphics_and_restore_text_mode(self) -> None:
+        state = _article_state("<blockquote>A | B - C</blockquote>", reading=True)
+        with (
+            _terminal(height=12, width=24) as (screen, output),
+            patch("curses.ACS_HLINE", A_ALTCHARSET | ord("q")),
+            patch("curses.ACS_VLINE", A_ALTCHARSET | ord("x")),
+            patch.object(
+                tui,
+                "tigetstr",
+                side_effect={"smacs": b"\x1b(0", "rmacs": b"\x1b(B"}.__getitem__,
+            ),
+        ):
+            render(
+                screen,
+                state=state,
+                reading_width=12,
+                reading_padding=0,
+                scrolloff=3,
+                column_ratios=(1, 3, 5),
+            )
+        frame = output.write.call_args.args[0]
+        self.assertIn("\x1b(0" + "q" * 12 + "\x1b(B", frame)
+        self.assertIn("\x1b(0x\x1b(B A | B - C", frame)
+
     def test_reading_progress_aligns_with_terminal(self) -> None:
         for lines, scroll, expected in (
             (8, 0, "0%"),
-            (8, 2, "50%"),
+            (8, 3, "50%"),
             (8, 99, "100%"),
-            (4, 0, ""),
+            (2, 0, ""),
         ):
             state = _article_state("<br>".join(["Dog"] * lines), reading=True)
             with (
                 self.subTest(lines=lines, scroll=scroll),
-                _terminal(height=6, width=40) as (screen, _),
+                _terminal(height=8, width=40) as (screen, _),
                 patch.object(display, "draw", wraps=tui.draw) as draw,
             ):
                 render(
@@ -66,7 +91,7 @@ class RenderTests(TestCase):
                 self.assertEqual(text, "Σ 1 | ● 1 | saved")
                 if expected:
                     screen.insstr.assert_called_once_with(
-                        5, 40 - len(expected), expected, 0
+                        7, 40 - len(expected), expected, 0
                     )
                 else:
                     screen.insstr.assert_not_called()
@@ -143,14 +168,23 @@ class RenderTests(TestCase):
                 self.assertEqual((height, y, page_size), (10, 7, 10))
                 contents = draw_mock.call_args.kwargs["contents"]
                 article = tuple("".join(text for text, _ in row) for row in contents[1])
-                self.assertEqual("".join(article), content)
+                title_rows = article.index("")
+                self.assertLessEqual(title_rows, 2)
+                self.assertEqual(
+                    "".join(article[:title_rows]), "Dog"[: 2 * max(1, painted)]
+                )
+                self.assertEqual(
+                    article[title_rows : title_rows + 3],
+                    ("", "-" * max(1, painted), ""),
+                )
+                self.assertEqual("".join(article[title_rows + 3 :]), content)
                 self.assertTrue(all(len(line) <= max(1, painted) for line in article))
                 self.assertEqual(
                     "".join(text for row in contents[0] for text, _ in row),
-                    "Dogs / Dog",
+                    "Dogs",
                 )
 
-    def test_reading_draws_no_listing_or_divider(self) -> None:
+    def test_reading_draws_no_listing_or_vertical_divider(self) -> None:
         with _terminal(width=160) as (screen, output):
             render(
                 screen,
@@ -163,6 +197,7 @@ class RenderTests(TestCase):
         screen.erase.assert_called_once()
         screen.vline.assert_not_called()
         text = output.write.call_args.args[0]
+        self.assertIn("\x1b[1mDog\x1b[0m", text)
         self.assertIn("Nap", text)
         self.assertNotIn("● Dog", text)
         self.assertNotIn("○ Dog", text)
@@ -283,7 +318,6 @@ class RenderTests(TestCase):
                 screen = Mock()
                 screen.getmaxyx.return_value = height, width
                 with (
-                    patch("curses.ACS_VLINE", 124, create=True),
                     patch.object(tui, "newpad") as newpad,
                     patch.object(tui, "doupdate"),
                 ):
@@ -314,7 +348,7 @@ class RenderTests(TestCase):
         self.assertEqual(updated.scroll, updated.scroll_end)
 
     def test_article_repaints_identical_labels_with_their_current_targets(self) -> None:
-        with _terminal(height=5, width=32) as (screen, output):
+        with _terminal(height=9, width=32) as (screen, output):
             previous = State()
             for target in ("walk", "nap"):
                 state = _article_state(
@@ -355,7 +389,7 @@ class RenderTests(TestCase):
         screen = Mock()
         screen.getmaxyx.return_value = 24, 80
         with (
-            patch("curses.ACS_VLINE", 124, create=True),
+            patch("curses.ACS_VLINE", ord("|"), create=True),
             patch.object(tui, "newpad", side_effect=OSError("terminal unavailable")),
             self.assertRaisesRegex(OSError, "terminal unavailable"),
         ):

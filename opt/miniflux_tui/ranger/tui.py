@@ -1,7 +1,17 @@
 from collections.abc import Iterable, Iterator, Sequence
-from curses import A_BOLD, A_ITALIC, A_UNDERLINE, doupdate, newpad, window
+from curses import (
+    A_ALTCHARSET,
+    A_BOLD,
+    A_CHARTEXT,
+    A_ITALIC,
+    A_UNDERLINE,
+    doupdate,
+    newpad,
+    tigetstr,
+    window,
+)
 from dataclasses import dataclass
-from itertools import accumulate, islice, pairwise
+from itertools import accumulate, groupby, islice, pairwise
 from sys import stdout
 from unicodedata import category
 
@@ -17,6 +27,46 @@ type Row = Iterable[Span]
 type Rectangle = tuple[int, int, int, int]
 
 NORMAL = Style()
+LINE_ART = Style(A_ALTCHARSET)
+
+
+def _line_glyph(char: str) -> int:
+    match char:
+        case "-":
+            from curses import ACS_HLINE
+
+            return ACS_HLINE
+        case "|":
+            from curses import ACS_VLINE
+
+            return ACS_VLINE
+        case _:
+            assert False, char
+
+
+def _line_output(text: str) -> str:
+    def runs() -> Iterator[str]:
+        for char, group in groupby(text):
+            count = sum(1 for _ in group)
+            if char in "-|":
+                glyph = _line_glyph(char)
+                mapped = chr(glyph & A_CHARTEXT) * count
+                if not glyph & A_ALTCHARSET:
+                    yield mapped
+                    continue
+                enter, leave = tigetstr("smacs"), tigetstr("rmacs")
+                if (
+                    enter
+                    and leave
+                    and enter.isascii()
+                    and leave.isascii()
+                    and mapped.isascii()
+                ):
+                    yield enter.decode("ascii") + mapped + leave.decode("ascii")
+                    continue
+            yield char * count
+
+    return "".join(runs())
 
 
 def visible_char(char: str) -> str:
@@ -65,7 +115,14 @@ def _drawbox(screen: window, *, rectangle: Rectangle, lines: Iterable[Row]) -> N
     for row, spans in enumerate(rows):
         pad.move(row, 0)
         for text, style in spans:
-            pad.addstr("".join(map(visible_char, text)), style.attrs)
+            if style == LINE_ART:
+                for char in text:
+                    if char in "-|":
+                        pad.addch(_line_glyph(char))
+                    else:
+                        pad.addch(char)
+            else:
+                pad.addstr("".join(map(visible_char, text)), style.attrs)
     pad.resize(height, width - 1)
     pad.overwrite(screen, 0, 0, y, x, y + height - 1, x + width - 2)
 
@@ -74,6 +131,8 @@ def _span_output(span: Span) -> str:
     match span:
         case "", _:
             return ""
+        case text, style if style == LINE_ART:
+            return _line_output(text)
         case text, Style(style, url) if url:
             text = f"\x1b]8;;{url}\x1b\\{text}\x1b]8;;\x1b\\"
         case text, Style(style):
@@ -87,7 +146,7 @@ def _span_output(span: Span) -> str:
     return f"\x1b[{codes}m{text}\x1b[0m" if codes else text
 
 
-def _ansi_output(rectangle: Rectangle, lines: Iterable[Row]) -> str:
+def _ansi_output(rectangle: Rectangle, *, lines: Iterable[Row]) -> str:
     height, width, y, x = rectangle
     if width <= 1 or height <= 0:
         return ""
@@ -112,17 +171,15 @@ def draw(
     ansi_last_column: bool = False,
     footer_right: str = "",
 ) -> None:
-    from curses import ACS_VLINE
-
     screen.erase()
     for rows, span, y, x in rectangles[1:-2]:
         if rows and x + span < rectangles[0][1]:
-            screen.vline(y, x + span, ACS_VLINE, rows)
+            screen.vline(y, x + span, _line_glyph("|"), rows)
 
     output = ""
     for index, (rectangle, lines) in enumerate(zip(rectangles, contents, strict=True)):
         if ansi_last_column and index == len(rectangles) - 2:
-            output = _ansi_output(rectangle, lines)
+            output = _ansi_output(rectangle, lines=lines)
         else:
             _drawbox(screen, rectangle=rectangle, lines=lines)
     height, width, y, x = rectangles[-1]

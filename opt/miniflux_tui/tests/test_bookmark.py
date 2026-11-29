@@ -98,7 +98,11 @@ class BookmarkTests(TestCase):
             self.assertIsNone(bookmark.read(file))
             self.assertEqual(
                 bookmark.Bookmark.parse(valid | {"scroll": -1}),
-                bookmark.Bookmark((bookmark.Location("", 0, 0),), False, -1),
+                bookmark.Bookmark(
+                    locations=(bookmark.Location(target="", cursor=0, offset=0),),
+                    reading=False,
+                    scroll=-1,
+                ),
             )
 
     def test_failed_replace_preserves_previous_bookmark(self) -> None:
