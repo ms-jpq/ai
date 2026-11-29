@@ -1,6 +1,6 @@
 import curses
-from asyncio import Queue, get_running_loop
-from collections.abc import AsyncGenerator
+from asyncio import Queue, get_running_loop, timeout
+from collections.abc import AsyncGenerator, Callable
 from contextlib import ExitStack, suppress
 from curses import (
     BUTTON4_PRESSED,
@@ -16,7 +16,7 @@ from curses import (
 from dataclasses import dataclass
 from os import get_terminal_size
 from signal import Signals, getsignal, signal
-from sys import stdin
+from sys import stderr, stdin
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,7 +33,26 @@ class Resize:
 type Event = Key | Resize | None
 
 
-async def events(screen: window, *, queue: Queue[Event]) -> AsyncGenerator[Event]:
+def _write_title(title: str) -> None:
+    if stderr.isatty():
+        stderr.write(f"\x1b]2;{title}\x1b\\")
+        stderr.flush()
+
+
+async def wait_event(queue: Queue[Event], *, interval: float | None) -> Event:
+    with suppress(TimeoutError):
+        async with timeout(interval):
+            return await queue.get()
+    return None
+
+
+async def events(
+    screen: window,
+    *,
+    queue: Queue[Event],
+    title: str,
+    interval: Callable[[], float | None],
+) -> AsyncGenerator[Event]:
     fd = stdin.fileno()
 
     def on_input() -> None:
@@ -57,6 +76,9 @@ async def events(screen: window, *, queue: Queue[Event]) -> AsyncGenerator[Event
 
     loop = get_running_loop()
     with ExitStack() as es:
+        _write_title(title)
+        es.callback(_write_title, "")
+
         _, previous_mask = mousemask(BUTTON4_PRESSED | BUTTON5_PRESSED)
         es.callback(mousemask, previous_mask)
 
@@ -72,7 +94,7 @@ async def events(screen: window, *, queue: Queue[Event]) -> AsyncGenerator[Event
         on_resize()
         on_input()
         while True:
-            event = await queue.get()
+            event = await wait_event(queue, interval=interval())
             if isinstance(event, Resize):
                 resizeterm(event.height, event.width)
             yield event

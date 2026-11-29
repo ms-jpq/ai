@@ -1,5 +1,5 @@
 from asyncio import Queue
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import contextmanager
 from curses import window
 from typing import Unpack
@@ -33,7 +33,13 @@ def entry(identifier: int) -> Entry:
 
 @contextmanager
 def key_events(*steps: str | None) -> Iterator[None]:
-    async def events(screen: window, *, queue: Queue[Event]) -> AsyncIterator[Event]:
+    async def events(
+        screen: window,
+        *,
+        queue: Queue[Event],
+        title: str,
+        interval: Callable[[], float | None],
+    ) -> AsyncIterator[Event]:
         for step in steps:
             if step is None:
                 yield await queue.get()

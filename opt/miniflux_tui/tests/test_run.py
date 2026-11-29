@@ -1,6 +1,6 @@
 from asyncio import Event as AsyncEvent
 from asyncio import Queue, wait_for
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from curses import window
 from dataclasses import replace
 from unittest import IsolatedAsyncioTestCase
@@ -14,7 +14,7 @@ from ..browser import repr as display
 from ..browser import run, spinner
 from ..browser.catalog import Folder
 from ..browser.state import State, initialize
-from ..ranger.events import Event, Key, Resize
+from ..ranger.events import Event, Key, Resize, wait_event
 from .fixtures import (
     DISPLAY,
     entry,
@@ -25,6 +25,42 @@ from .fixtures import screen as terminal_screen
 
 
 class RunTests(IsolatedAsyncioTestCase):
+    async def test_connection_error_repaints_on_resize_and_quits(self) -> None:
+        async def updates(*args: object, **kwargs: object) -> AsyncIterator[Event]:
+            yield None
+            yield Key(code=ord("l"))
+            yield Resize(height=18, width=90)
+            yield Key(code=ord("q"))
+            self.fail("quit did not end the session")
+
+        with (
+            patch.object(run, "connect", side_effect=OSError("offline")),
+            patch.object(run, "events", side_effect=updates) as events,
+            patch.object(paging, "fetch", new_callable=AsyncMock) as fetch,
+            patch.object(display, "draw") as draw,
+        ):
+            await run.interact(terminal_screen(), url="https://dogs.test", **DISPLAY)
+
+        events.assert_called_once()
+        fetch.assert_not_awaited()
+        self.assertEqual(
+            [frame.kwargs["rectangles"][0][1] for frame in draw.call_args_list],
+            [80, 90],
+        )
+        (footer,) = draw.call_args.kwargs["contents"][-1]
+        self.assertIn("offline", "".join(text for text, _ in footer))
+
+    async def test_redraw_preserves_a_pending_key_prefix(self) -> None:
+        state = initialize(Folder(title="Dogs", children=(entry(1), entry(2))))
+        with record_frames() as frames, key_events("jg", None, "gq"):
+            await run._interact(
+                terminal_screen(),
+                connection=Mock(spec=Client),
+                initial_state=state,
+                **DISPLAY,
+            )
+        self.assertEqual([frame.stack[-1].cursor for frame in frames], [1, 1, 0])
+
     async def test_custom_layout_reaches_renderer(self) -> None:
         screen = terminal_screen()
         state = State()
@@ -53,7 +89,11 @@ class RunTests(IsolatedAsyncioTestCase):
 
     async def test_resize_measures_for_paging_and_draws_once(self) -> None:
         async def events(
-            screen: window, *, queue: Queue[Event]
+            screen: window,
+            *,
+            queue: Queue[Event],
+            title: str,
+            interval: Callable[[], float | None],
         ) -> AsyncIterator[Event]:
             yield Resize(height=10, width=80)
             yield Resize(height=16, width=80)
@@ -100,10 +140,14 @@ class RunTests(IsolatedAsyncioTestCase):
                     return (entry(1),)
 
                 async def events(
-                    screen: window, *, queue: Queue[Event]
+                    screen: window,
+                    *,
+                    queue: Queue[Event],
+                    title: str,
+                    interval: Callable[[], float | None],
                 ) -> AsyncIterator[Event]:
                     for _ in range(4):
-                        yield await queue.get()
+                        yield await wait_event(queue, interval=interval())
                     self.assertEqual(len(frames), 4)
                     self.assertTrue(
                         all(
@@ -113,13 +157,12 @@ class RunTests(IsolatedAsyncioTestCase):
                     )
                     release.set()
                     while True:
-                        yield await queue.get()
+                        yield await wait_event(queue, interval=interval())
                         preview = frames[-1].preview
                         assert preview is not None
                         if not preview.loading and queue.empty():
                             break
-                    with self.assertRaises(TimeoutError):
-                        await wait_for(queue.get(), timeout=0.02)
+                    self.assertIsNone(interval())
                     yield Key(code=ord("q"))
 
                 with (

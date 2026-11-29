@@ -1,5 +1,7 @@
-from collections.abc import Set
+from asyncio import Task
+from collections.abc import Callable, Coroutine, Set
 from dataclasses import replace
+from typing import Any
 
 from ..api import endpoints
 from ..api.client import Client
@@ -57,6 +59,28 @@ def cancel_loads(state: State, *, tokens: Set[object]) -> State:
 
 def start_load(state: State, *, view: View) -> State:
     return set_view(state, view=replace(view, loading=True))
+
+
+def schedule(
+    state: State,
+    *,
+    rows: int,
+    loading: dict[object, Task[None]],
+    load: Callable[[View], Coroutine[Any, Any, None]],
+    spawn: Callable[[Coroutine[Any, Any, None]], Task[None]],
+) -> State:
+    current = state.stack[-1]
+    visible = (current, state.preview) if state.preview is not None else (current,)
+    if hidden := loading.keys() - {view.token for view in visible}:
+        for token in hidden:
+            loading.pop(token).cancel()
+        state = cancel_loads(state, tokens=hidden)
+
+    for view in (current,) if state.reading else visible:
+        if next_page(view, page_size=rows):
+            state = start_load(state, view=view)
+            loading[view.token] = spawn(load(view))
+    return state
 
 
 def _view(state: State, *, token: object) -> View | None:

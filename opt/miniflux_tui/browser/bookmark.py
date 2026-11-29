@@ -1,15 +1,27 @@
 from contextlib import suppress
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from hashlib import sha256
+from http import HTTPStatus
 from json import dump, loads
 from pathlib import Path
 from re import fullmatch
 from tempfile import NamedTemporaryFile
 from typing import Self
+from urllib.error import HTTPError
 
+from ..api import endpoints
+from ..api.client import Client
 from ..api.data import Category, Entry, Feed
-from .catalog import Folder, Item
-from .state import State, View, selected
+from . import paging
+from .catalog import Folder, Item, root
+from .state import (
+    State,
+    View,
+    apply_entry_statuses,
+    initialize,
+    preview_view,
+    selected,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,3 +126,87 @@ def write(file: Path, *, bookmark: Bookmark) -> None:
         temporary_path.replace(file)
     finally:
         temporary_path.unlink(missing_ok=True)
+
+
+def checkpoint(state: State, *, file: Path, previous: Bookmark | None) -> Bookmark:
+    saved = capture(state)
+    if saved != previous:
+        write(file, bookmark=saved)
+    return saved
+
+
+async def _locate(
+    view: View, *, location: Location, connection: Client, page_size: int
+) -> tuple[View, bool]:
+    target = location.target
+    entry_id = (
+        int(target.removeprefix("entry/")) if target.startswith("entry/") else None
+    )
+    batch = view.items
+    start = 0
+    while True:
+        cursor = next(
+            (i for i, item in enumerate(batch, start) if item_key(item) == target), None
+        )
+        if (
+            cursor is not None
+            or not view.more
+            or (batch and not target and len(view.items) > location.cursor)
+        ):
+            break
+        match batch, entry_id:
+            case [*_, Entry(id=last)], int(identifier) if last < identifier:
+                break
+        start = len(view.items)
+        batch = await paging.fetch(view, page_size=page_size, connection=connection)
+        view = paging.extend_view(view, items=batch, page_size=page_size)
+
+    if cursor is None and entry_id is not None:
+        try:
+            entry = await endpoints.entry(connection, entry_id=entry_id)
+        except HTTPError as error:
+            if error.code != HTTPStatus.NOT_FOUND:
+                raise
+        else:
+            entries = [item for item in view.items if isinstance(item, Entry)]
+            entries.append(entry)
+            entries.sort(key=lambda item: item.id, reverse=True)
+            view = replace(view, items=tuple(entries))
+            if entry.id == entry_id:
+                cursor = entries.index(entry)
+    found = cursor is not None or not target
+    if cursor is None:
+        cursor = max(0, min(location.cursor, len(view.items) - 1))
+    return replace(view, cursor=cursor, offset=location.offset), found
+
+
+async def restore(saved: Bookmark, *, connection: Client, page_size: int) -> State:
+    state = initialize(root())
+    found = False
+    for location in saved.locations:
+        view, found = await _locate(
+            state.stack[-1],
+            location=location,
+            connection=connection,
+            page_size=page_size,
+        )
+        state = replace(state, stack=(*state.stack[:-1], view))
+        state = apply_entry_statuses(state, items=view.items)
+        if not found:
+            break
+        if len(state.stack) < len(saved.locations):
+            item = selected(view)
+            if not isinstance(item, Folder):
+                found = False
+                break
+            child = preview_view(state, folder=item)
+            state = replace(state, stack=(*state.stack, child))
+
+    return replace(
+        state,
+        reading=found
+        and saved.reading
+        and isinstance(selected(state.stack[-1]), Entry),
+        scroll=saved.scroll if found else 0,
+        message="" if found else "↩ Saved item unavailable",
+    )

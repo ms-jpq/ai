@@ -9,7 +9,7 @@ from urllib.error import HTTPError
 from ..api import endpoints
 from ..api.client import Client
 from ..api.data import Category, Entry, Feed
-from ..browser import bookmark, catalog, paging, resume, run
+from ..browser import bookmark, catalog, paging, run
 from ..browser.bookmark import Bookmark, Location
 from ..browser.catalog import Item
 from ..browser.state import State, View, selected
@@ -64,6 +64,22 @@ class ResumeTests(IsolatedAsyncioTestCase):
                 )
                 self.assertEqual(bookmark.read(file), saved)
 
+    async def test_failed_checkpoint_reports_error_and_stops_writing(self) -> None:
+        with (
+            TemporaryDirectory() as directory,
+            record_frames() as frames,
+            key_events(None, "jq"),
+            patch.object(bookmark, "write", side_effect=OSError("disk full")) as write,
+        ):
+            await run._interact(
+                screen(),
+                connection=Mock(spec=Client),
+                bookmark_file=Path(directory) / "bookmark.json",
+                **DISPLAY,
+            )
+        write.assert_called_once()
+        self.assertIn("disk full", frames[-1].message)
+
     async def test_failed_restore_does_not_overwrite_saved_position(self) -> None:
         with TemporaryDirectory() as directory:
             file = Path(directory) / "bookmark.json"
@@ -71,7 +87,7 @@ class ResumeTests(IsolatedAsyncioTestCase):
             bookmark.write(file, bookmark=saved)
             with (
                 patch.object(
-                    resume, "restore", new=AsyncMock(side_effect=OSError("offline"))
+                    bookmark, "restore", new=AsyncMock(side_effect=OSError("offline"))
                 ),
                 key_events("q"),
                 patch.object(run, "render", return_value=(State(), 10)),
@@ -96,7 +112,7 @@ class ResumeTests(IsolatedAsyncioTestCase):
             patch.object(endpoints, "entry_page", requests),
             patch.object(endpoints, "entry") as direct,
         ):
-            state = await resume.restore(
+            state = await bookmark.restore(
                 _saved(16), connection=Mock(spec=Client), page_size=10
             )
             next_batch = await paging.fetch(
@@ -131,7 +147,7 @@ class ResumeTests(IsolatedAsyncioTestCase):
                 endpoints, "entry", new=AsyncMock(return_value=restored_entry)
             ) as direct,
         ):
-            state = await resume.restore(
+            state = await bookmark.restore(
                 _saved(18, source="unread"), connection=Mock(spec=Client), page_size=10
             )
         self.assertEqual(selected(state.stack[-1]), restored_entry)
@@ -157,7 +173,7 @@ class ResumeTests(IsolatedAsyncioTestCase):
                 patch.object(endpoints, "entry", new=AsyncMock(side_effect=failure)),
             ):
                 if isinstance(failure, HTTPError):
-                    state = await resume.restore(
+                    state = await bookmark.restore(
                         _saved(18), connection=Mock(spec=Client), page_size=10
                     )
                     self.assertFalse(state.reading)
@@ -166,7 +182,7 @@ class ResumeTests(IsolatedAsyncioTestCase):
                     self.assertIn("unavailable", state.message)
                 else:
                     with self.assertRaisesRegex(OSError, "offline"):
-                        await resume.restore(
+                        await bookmark.restore(
                             _saved(18), connection=Mock(spec=Client), page_size=10
                         )
 
@@ -200,7 +216,7 @@ class ResumeTests(IsolatedAsyncioTestCase):
                     assert False, view.folder
 
         with patch.object(paging, "fetch", new=fetch):
-            state = await resume.restore(
+            state = await bookmark.restore(
                 saved, connection=Mock(spec=Client), page_size=10
             )
         self.assertEqual(len(state.stack), 4)
@@ -214,7 +230,7 @@ class ResumeTests(IsolatedAsyncioTestCase):
             scroll=0,
         )
         with patch.object(paging, "fetch") as fetch:
-            state = await resume.restore(
+            state = await bookmark.restore(
                 saved, connection=Mock(spec=Client), page_size=10
             )
         fetch.assert_not_called()

@@ -7,6 +7,8 @@ from .state import State, preview_view, selected, selection, set_view
 
 
 def url(state: State, *, action: Action, base_url: str) -> str:
+    if action not in (Action.OPEN_LINK, Action.OPEN_MINIFLUX, Action.OPEN_COMMENTS):
+        return ""
     match selected(state.stack[-1]):
         case Entry(id=identifier, url=original, comments_url=comments):
             match action:
