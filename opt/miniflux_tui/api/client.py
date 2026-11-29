@@ -83,8 +83,7 @@ async def request(
     def receive() -> object:
         try:
             with client.opener.open(req, timeout=client.timeout) as rsp:
-                payload = rsp.read()
-                return loads(payload) if payload else None
+                return loads(payload) if (payload := rsp.read()) else None
         except HTTPError as error:
             error.close()
             raise

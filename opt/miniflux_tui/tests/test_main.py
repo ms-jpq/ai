@@ -1,10 +1,11 @@
 from contextlib import redirect_stderr
+from curses import window
 from io import StringIO
 from pathlib import Path
 from subprocess import run
 from tempfile import TemporaryDirectory
 from unittest import TestCase
-from unittest.mock import patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from .. import __main__ as cli
 
@@ -12,15 +13,50 @@ from .. import __main__ as cli
 class MainTests(TestCase):
     def test_url_reaches_terminal(self) -> None:
         url = "https://dogs.invalid/miniflux"
-        with (
-            patch("sys.argv", ["miniflux-tui", url]),
-            patch.object(cli, "wrapper") as wrapper,
+        for args, width, ratios in (
+            ([], 80, (1, 3, 5)),
+            (
+                ["--reading-width", "112", "--column-ratios", "2", "4", "7"],
+                112,
+                (2, 4, 7),
+            ),
         ):
-            cli._main()
-        wrapper.assert_called_once_with(cli._run, url=url)
+            with (
+                self.subTest(args=args),
+                patch("sys.argv", ["miniflux-tui", url, *args]),
+                patch.object(cli, "wrapper") as wrapper,
+            ):
+                cli._main()
+            wrapper.assert_called_once_with(
+                cli._run, url=url, reading_width=width, column_ratios=ratios
+            )
+
+    def test_display_options_reach_browser(self) -> None:
+        screen = Mock(spec=window)
+        url = "https://dogs.invalid/miniflux"
+        with (
+            patch.object(cli, "curs_set"),
+            patch.object(cli, "use_default_colors"),
+            patch.object(cli, "interact", new_callable=AsyncMock) as interact,
+        ):
+            cli._run(screen, url=url, reading_width=112, column_ratios=(2, 4, 7))
+        interact.assert_awaited_once_with(
+            screen, url=url, reading_width=112, column_ratios=(2, 4, 7)
+        )
 
     def test_invalid_arguments_do_not_open_terminal(self) -> None:
-        for args in ([], ["https://dogs.invalid", "extra"]):
+        url = "https://dogs.invalid"
+        for args in (
+            [],
+            [url, "extra"],
+            [url, "--reading-width", "0"],
+            [url, "--reading-width", "-1"],
+            [url, "--reading-width", "1.5"],
+            [url, "--column-ratios", "1", "0", "5"],
+            [url, "--column-ratios", "-1", "3", "5"],
+            [url, "--column-ratios", "1", "3"],
+            [url, "--column-ratios", "1", "3", "5", "7"],
+        ):
             with (
                 self.subTest(args=args),
                 patch("sys.argv", ["miniflux-tui", *args]),

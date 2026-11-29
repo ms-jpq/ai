@@ -94,7 +94,12 @@ class LinkKeysTests(IsolatedAsyncioTestCase):
                     patch.object(run, "open_new_tab", new=browser),
                 ):
                     await wait_for(
-                        run._interact(Mock(spec=window), connection=connection),
+                        run._interact(
+                            Mock(spec=window),
+                            connection=connection,
+                            reading_width=80,
+                            column_ratios=(1, 3, 5),
+                        ),
                         timeout=2,
                     )
                 browser.assert_called_once_with(expected)
@@ -116,7 +121,12 @@ class LinkKeysTests(IsolatedAsyncioTestCase):
             patch.object(run, "render", return_value=(initial, 10)),
             patch.object(run, "open_new_tab") as browser,
         ):
-            await run._interact(Mock(spec=window), connection=Mock(spec=Client))
+            await run._interact(
+                Mock(spec=window),
+                connection=Mock(spec=Client),
+                reading_width=80,
+                column_ratios=(1, 3, 5),
+            )
         browser.assert_not_called()
 
     async def test_folder_link_keys(self) -> None:
@@ -152,6 +162,8 @@ class LinkKeysTests(IsolatedAsyncioTestCase):
                         connection=Mock(
                             spec=Client, url="https://reader.invalid/miniflux/"
                         ),
+                        reading_width=80,
+                        column_ratios=(1, 3, 5),
                     )
                 self.assertEqual(
                     [call.args for call in browser.call_args_list],

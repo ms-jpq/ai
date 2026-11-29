@@ -37,20 +37,54 @@ def _terminal(*, height: int = 24, width: int = 80) -> Iterator[tuple[Mock, Mock
 
 
 class RenderTests(TestCase):
+    def test_custom_column_ratios(self) -> None:
+        state = _article_state("Nap")
+        folder = state.stack[0].folder
+        parent = View(folder=Folder(title="~", children=(folder,)), items=(folder,))
+        nested = replace(state, stack=(parent, *state.stack))
+        for current, expected in (
+            (state, ((15, 0), (46, 16))),
+            (nested, ((20, 0), (10, 21), (30, 32))),
+        ):
+            with self.subTest(depth=len(current.stack)):
+                screen = Mock()
+                screen.getmaxyx.return_value = 24, 62
+                with patch.object(display, "draw") as draw_mock:
+                    render(
+                        screen,
+                        state=current,
+                        reading_width=40,
+                        column_ratios=(2, 1, 3),
+                    )
+                rectangles = draw_mock.call_args.kwargs["rectangles"][1:-1]
+                self.assertEqual(
+                    tuple((span, x) for _, span, _, x in rectangles), expected
+                )
+
     def test_reading_column_is_centred_and_capped(self) -> None:
         content = "x" * 200
         state = _article_state(content, reading=True)
-        for width in (160, 161, 82, 81, 80, 40, 1, 0):
-            with self.subTest(width=width):
+        cases = tuple((width, 80) for width in (160, 161, 82, 81, 80, 40, 1, 0)) + (
+            (160, 20),
+            (160, 120),
+            (20, 120),
+        )
+        for width, reading_width in cases:
+            with self.subTest(width=width, reading_width=reading_width):
                 screen = Mock()
                 screen.getmaxyx.return_value = 24, width
                 with patch.object(display, "draw") as draw_mock:
-                    _, page_size = render(screen, state=state)
+                    _, page_size = render(
+                        screen,
+                        state=state,
+                        reading_width=reading_width,
+                        column_ratios=(1, 3, 5),
+                    )
                 rectangles = draw_mock.call_args.kwargs["rectangles"]
                 self.assertEqual(len(rectangles), 3)
                 height, span, y, x = rectangles[1]
                 painted = max(0, span - 1)
-                self.assertEqual(painted, min(80, max(0, width - 1)))
+                self.assertEqual(painted, min(reading_width, max(0, width - 1)))
                 self.assertLessEqual(abs(x - (width - x - painted)), 1)
                 self.assertLessEqual(x + span, width)
                 self.assertEqual((height, y, page_size), (22, 1, 22))
@@ -65,7 +99,12 @@ class RenderTests(TestCase):
 
     def test_reading_draws_no_listing_or_divider(self) -> None:
         with _terminal(width=160) as (screen, pad):
-            render(screen, state=_article_state("Nap", reading=True))
+            render(
+                screen,
+                state=_article_state("Nap", reading=True),
+                reading_width=80,
+                column_ratios=(1, 3, 5),
+            )
         screen.erase.assert_called_once()
         screen.vline.assert_not_called()
         text = "".join(call.args[0] for call in pad.addstr.call_args_list)
@@ -80,7 +119,9 @@ class RenderTests(TestCase):
         for expected_columns in (3, 4):
             state = update(state, action=Action.TOGGLE_READING)
             with patch.object(display, "draw") as draw_mock:
-                state, _ = render(screen, state=state)
+                state, _ = render(
+                    screen, state=state, reading_width=80, column_ratios=(1, 3, 5)
+                )
             contents = draw_mock.call_args.kwargs["contents"]
             self.assertEqual(len(contents), expected_columns)
         listing = "".join(text for row in contents[1] for text, _ in row)
@@ -120,7 +161,7 @@ class RenderTests(TestCase):
             patch.object(display, "draw") as draw_mock,
             patch.object(spinner, "frame", return_value=" "),
         ):
-            render(screen, state=state)
+            render(screen, state=state, reading_width=80, column_ratios=(1, 3, 5))
             columns = draw_mock.call_args.kwargs["contents"][1:-1]
             for column in columns:
                 captured.extend(tuple(row) for row in column)
@@ -155,7 +196,9 @@ class RenderTests(TestCase):
             "<p>A <b>good dog</b>.</p><p>Walks.</p>", status="unread"
         )
         with _terminal() as (screen, pad):
-            updated, page_size = render(screen, state=state)
+            updated, page_size = render(
+                screen, state=state, reading_width=80, column_ratios=(1, 3, 5)
+            )
         text = "".join(call.args[0] for call in pad.addstr.call_args_list)
         self.assertIn("Dogs", text)
         self.assertIn("● Dog", text)
@@ -175,14 +218,18 @@ class RenderTests(TestCase):
                     patch.object(tui, "newpad") as newpad,
                     patch.object(tui, "doupdate"),
                 ):
-                    _, page_size = render(screen, state=State())
+                    _, page_size = render(
+                        screen, state=State(), reading_width=80, column_ratios=(1, 3, 5)
+                    )
                 self.assertEqual(page_size, 1)
                 newpad.assert_not_called()
 
     def test_article_scroll_is_clamped(self) -> None:
         state = replace(_article_state("<p>Walk.</p>" * 20, reading=True), scroll=1000)
         with _terminal(height=8, width=40) as (screen, _):
-            updated, page_size = render(screen, state=state)
+            updated, page_size = render(
+                screen, state=state, reading_width=80, column_ratios=(1, 3, 5)
+            )
         self.assertEqual(page_size, 6)
         self.assertGreater(updated.scroll_end, 0)
         self.assertEqual(updated.scroll, updated.scroll_end)
@@ -195,4 +242,4 @@ class RenderTests(TestCase):
             patch.object(tui, "newpad", side_effect=OSError("terminal unavailable")),
             self.assertRaisesRegex(OSError, "terminal unavailable"),
         ):
-            render(screen, state=State())
+            render(screen, state=State(), reading_width=80, column_ratios=(1, 3, 5))

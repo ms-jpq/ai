@@ -41,7 +41,12 @@ _ERRORS = (AssertionError, OSError, HTTPException, ValueError)
 
 
 async def _interact(
-    screen: window, *, connection: Client, bookmark_file: Path | None = None
+    screen: window,
+    *,
+    connection: Client,
+    reading_width: int,
+    column_ratios: tuple[int, int, int],
+    bookmark_file: Path | None = None,
 ) -> None:
     state = initialize(nav.catalog())
     pages: resume.Pages = {}
@@ -51,7 +56,12 @@ async def _interact(
         try:
             last_saved = bookmark.read(bookmark_file)
             if last_saved is not None:
-                render(screen, state=set_message(state, message="↩ …"))
+                render(
+                    screen,
+                    state=set_message(state, message="↩ …"),
+                    reading_width=reading_width,
+                    column_ratios=column_ratios,
+                )
                 state, pages = await resume.restore(last_saved, connection=connection)
         except _ERRORS as error:
             state = set_message(state, message=f"⚠ ↩ {error}")
@@ -145,7 +155,12 @@ async def _interact(
                 match event:
                     case Resize(height=height, width=width):
                         resizeterm(height, width)
-                        state, rows = render(screen, state=state)
+                        state, rows = render(
+                            screen,
+                            state=state,
+                            reading_width=reading_width,
+                            column_ratios=column_ratios,
+                        )
                     case Key(code=code):
                         action, prefix = resolve(code, prefix=prefix)
                         match action:
@@ -197,7 +212,12 @@ async def _interact(
                     ):
                         state = start_load(state, view=view)
                         loading[view.token] = tg.create_task(load(view))
-                state, rows = render(screen, state=state)
+                state, rows = render(
+                    screen,
+                    state=state,
+                    reading_width=reading_width,
+                    column_ratios=column_ratios,
+                )
                 checkpoint()
                 if repaint is not None:
                     repaint.cancel()
@@ -212,23 +232,37 @@ async def _interact(
                 task.cancel()
 
 
-async def interact(screen: window, *, url: str) -> None:
+async def interact(
+    screen: window, *, url: str, reading_width: int, column_ratios: tuple[int, int, int]
+) -> None:
     try:
         with connect(url) as connection:
             await _interact(
                 screen,
                 connection=connection,
+                reading_width=reading_width,
+                column_ratios=column_ratios,
                 bookmark_file=bookmark.path(connection.url),
             )
     except _ERRORS as error:
         state = set_message(State(), message=f"⚠ ↔ {error}")
         queue: Queue[Event | None] = Queue()
         async with aclosing(events(screen, queue=queue)) as updates:
-            render(screen, state=state)
+            render(
+                screen,
+                state=state,
+                reading_width=reading_width,
+                column_ratios=column_ratios,
+            )
             async for event in updates:
                 match event:
                     case Resize(height=height, width=width):
                         resizeterm(height, width)
                     case Key(code=code) if BINDINGS.get(code) == Action.QUIT:
                         break
-                render(screen, state=state)
+                render(
+                    screen,
+                    state=state,
+                    reading_width=reading_width,
+                    column_ratios=column_ratios,
+                )

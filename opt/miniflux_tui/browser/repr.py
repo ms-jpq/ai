@@ -10,9 +10,9 @@ from .html import rows as html_rows
 from .state import Folder, State, View, fit, preview_view, selected, selection, unread
 
 
-def _reading_rectangle(rectangle: Rectangle) -> Rectangle:
+def _reading_rectangle(rectangle: Rectangle, *, reading_width: int) -> Rectangle:
     height, width, y, x = rectangle
-    span = min(width, 81)
+    span = min(width, reading_width + 1)
     return height, span, y, x + (width - max(0, span - 1)) // 2
 
 
@@ -60,7 +60,13 @@ def _columns(
     yield preview
 
 
-def render(screen: window, *, state: State) -> tuple[State, int]:
+def render(
+    screen: window,
+    *,
+    state: State,
+    reading_width: int,
+    column_ratios: tuple[int, int, int],
+) -> tuple[State, int]:
     view = state.stack[-1]
     item = selected(view)
     breadcrumb = " / ".join(item.folder.title for item in state.stack)
@@ -77,7 +83,11 @@ def render(screen: window, *, state: State) -> tuple[State, int]:
         ),
     )
     height, width = screen.getmaxyx()
-    ratios = (1,) if state.reading else (1, 3, 5) if len(state.stack) > 1 else (3, 5)
+    ratios = (
+        (1,)
+        if state.reading
+        else column_ratios if len(state.stack) > 1 else column_ratios[1:]
+    )
     rectangles = layout(
         height,
         width=width,
@@ -87,7 +97,11 @@ def render(screen: window, *, state: State) -> tuple[State, int]:
     )
     if state.reading:
         first, article, last = rectangles
-        rectangles = first, _reading_rectangle(article), last
+        rectangles = (
+            first,
+            _reading_rectangle(article, reading_width=reading_width),
+            last,
+        )
     *_, (rows, span, _, _), _ = rectangles
     rows, span = max(1, rows), max(1, span - 1)
     article_rows = (

@@ -18,7 +18,13 @@ def entry(identifier: int) -> Entry:
 def record_frames() -> Iterator[list[State]]:
     frames: list[State] = []
 
-    def render(screen: window, *, state: State) -> tuple[State, int]:
+    def render(
+        screen: window,
+        *,
+        state: State,
+        reading_width: int,
+        column_ratios: tuple[int, int, int],
+    ) -> tuple[State, int]:
         frames.append(state)
         return state, 10
 

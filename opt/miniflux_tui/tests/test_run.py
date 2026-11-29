@@ -9,11 +9,36 @@ from ..api import endpoints
 from ..api.client import Client
 from ..api.data import Entry
 from ..browser import run, spinner
+from ..browser.state import State
 from ..ranger.events import Event, Key
 from .fixtures import entry, record_frames
 
 
 class RunTests(IsolatedAsyncioTestCase):
+    async def test_custom_layout_reaches_renderer(self) -> None:
+        async def events(
+            screen: window, *, queue: Queue[Event | None]
+        ) -> AsyncIterator[Event | None]:
+            yield await queue.get()
+            yield Key(code=ord("q"))
+
+        screen = Mock(spec=window)
+        state = State()
+        with (
+            patch.object(run, "initialize", return_value=state),
+            patch.object(run, "events", new=events),
+            patch.object(run, "render", return_value=(state, 10)) as render,
+        ):
+            await run._interact(
+                screen,
+                connection=Mock(spec=Client),
+                reading_width=65,
+                column_ratios=(2, 3, 4),
+            )
+        render.assert_called_once_with(
+            screen, state=state, reading_width=65, column_ratios=(2, 3, 4)
+        )
+
     async def test_animation_repaints_pending_load_and_stops_after_completion(
         self,
     ) -> None:
@@ -60,7 +85,12 @@ class RunTests(IsolatedAsyncioTestCase):
                     patch.object(endpoints, "entries", new=entries),
                 ):
                     await wait_for(
-                        run._interact(Mock(spec=window), connection=Mock(spec=Client)),
+                        run._interact(
+                            Mock(spec=window),
+                            connection=Mock(spec=Client),
+                            reading_width=80,
+                            column_ratios=(1, 3, 5),
+                        ),
                         timeout=2,
                     )
                 self.assertEqual(requests, 1)
@@ -92,7 +122,12 @@ class RunTests(IsolatedAsyncioTestCase):
                     patch.object(endpoints, "update_entries", new=save),
                 ):
                     await wait_for(
-                        run._interact(Mock(spec=window), connection=connection),
+                        run._interact(
+                            Mock(spec=window),
+                            connection=connection,
+                            reading_width=80,
+                            column_ratios=(1, 3, 5),
+                        ),
                         timeout=2,
                     )
                 save.assert_awaited_once_with(connection, entry_ids=(1,), status="read")

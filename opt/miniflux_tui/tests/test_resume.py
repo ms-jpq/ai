@@ -60,6 +60,8 @@ class ResumeTests(IsolatedAsyncioTestCase):
                         Mock(spec=window),
                         connection=Mock(spec=Client),
                         bookmark_file=file,
+                        reading_width=80,
+                        column_ratios=(1, 3, 5),
                     )
                 saved = bookmark.read(file)
                 assert saved is not None
@@ -70,6 +72,8 @@ class ResumeTests(IsolatedAsyncioTestCase):
                         Mock(spec=window),
                         connection=Mock(spec=Client),
                         bookmark_file=file,
+                        reading_width=80,
+                        column_ratios=(1, 3, 5),
                     )
                 self.assertEqual(selected(frames[-1].stack[-1]), nav.folder("history"))
                 self.assertEqual(bookmark.read(file), saved)
@@ -92,7 +96,11 @@ class ResumeTests(IsolatedAsyncioTestCase):
                 patch.object(run, "render", return_value=(State(), 10)),
             ):
                 await run._interact(
-                    Mock(spec=window), connection=Mock(spec=Client), bookmark_file=file
+                    Mock(spec=window),
+                    connection=Mock(spec=Client),
+                    bookmark_file=file,
+                    reading_width=80,
+                    column_ratios=(1, 3, 5),
                 )
             self.assertEqual(bookmark.read(file), saved)
 
