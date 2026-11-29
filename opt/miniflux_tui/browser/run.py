@@ -23,7 +23,7 @@ from ..api.client import Client, connect
 from ..ranger.events import Event, Key, Resize, events
 from . import bookmark, catalog, nav, paging, resume, spinner
 from .keymap import BINDINGS, Action, resolve
-from .repr import DisplayOptions, render
+from .repr import DisplayOptions, measure, render
 from .state import (
     State,
     View,
@@ -135,9 +135,13 @@ async def _interact(
     async with TaskGroup() as tg, aclosing(events(screen, queue=queue)) as updates:
         try:
             async for event in updates:
+                rectangles = None
                 match event:
-                    case Resize():
-                        state, rows = paint(state=state)
+                    case Resize(height=height, width=width):
+                        rectangles = measure(
+                            height, width=width, state=state, **display
+                        )
+                        rows = max(1, rectangles[-2][0])
                     case Key(code=code):
                         action, prefix = resolve(code, prefix=prefix)
                         match action:
@@ -187,7 +191,7 @@ async def _interact(
                     ) and paging.next_page(view, page_size=rows):
                         state = paging.start_load(state, view=view)
                         loading[view.token] = tg.create_task(load(view))
-                state, rows = paint(state=state)
+                state, rows = paint(state=state, rectangles=rectangles)
                 checkpoint()
                 if repaint is not None:
                     repaint.cancel()

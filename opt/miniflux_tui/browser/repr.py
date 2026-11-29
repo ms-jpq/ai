@@ -3,11 +3,11 @@ from curses import A_BOLD, A_DIM, A_REVERSE, window
 from dataclasses import replace
 from functools import lru_cache
 from itertools import chain, islice, repeat
-from typing import TypedDict
+from typing import TypedDict, Unpack
 
 from ..api.data import Entry
 from ..ranger.html import rows as html_rows
-from ..ranger.tui import NORMAL, Row, Style, centered_column, draw, layout
+from ..ranger.tui import NORMAL, Rectangle, Row, Style, centered_column, draw, layout
 from . import spinner
 from .catalog import Folder
 from .state import State, View, preview_view, selected, selection, unread
@@ -89,31 +89,14 @@ def _listings(state: State, *, height: int) -> Iterator[Iterable[Row]]:
         )
 
 
-def render(
-    screen: window,
+def measure(
+    height: int,
     *,
+    width: int,
     state: State,
-    reading_width: int,
-    reading_padding: int,
-    scrolloff: int,
-    column_ratios: tuple[int, int, int],
-) -> tuple[State, int]:
-    view = state.stack[-1]
-    item = selected(view)
-    breadcrumb = " / ".join(item.folder.title for item in state.stack)
-    if state.reading and isinstance(item, Entry):
-        breadcrumb = f"{breadcrumb} / {item.title}"
-    header = (((breadcrumb, Style(A_BOLD)),),)
-    footer: tuple[Row, ...] = (
-        (
-            (
-                f"Σ {len(view.items)} | ● {unread(state)}",
-                NORMAL,
-            ),
-            (f" | {state.message}" if state.message else "", NORMAL),
-        ),
-    )
-    height, width = screen.getmaxyx()
+    **display: Unpack[DisplayOptions],
+) -> tuple[Rectangle, ...]:
+    column_ratios = display["column_ratios"]
     ratios: tuple[int, ...]
     match state.reading, len(state.stack):
         case True, _:
@@ -126,16 +109,45 @@ def render(
         height,
         width=width,
         ratios=ratios,
-        header=header,
-        footer=footer,
+        header_rows=1,
+        footer_rows=1,
     )
     if state.reading:
         first, article, last = rectangles
-        rectangles = (
+        return (
             first,
-            centered_column(article, max_width=reading_width, padding=reading_padding),
+            centered_column(
+                article,
+                max_width=display["reading_width"],
+                padding=display["reading_padding"],
+            ),
             last,
         )
+    return rectangles
+
+
+def render(
+    screen: window,
+    *,
+    state: State,
+    rectangles: tuple[Rectangle, ...] | None = None,
+    **display: Unpack[DisplayOptions],
+) -> tuple[State, int]:
+    if rectangles is None:
+        height, width = screen.getmaxyx()
+        rectangles = measure(height, width=width, state=state, **display)
+    view = state.stack[-1]
+    item = selected(view)
+    breadcrumb = " / ".join(view.folder.title for view in state.stack)
+    if state.reading and isinstance(item, Entry):
+        breadcrumb = f"{breadcrumb} / {item.title}"
+    header = (((breadcrumb, Style(A_BOLD)),),)
+    footer = (
+        (
+            (f"Σ {len(view.items)} | ● {unread(state)}", NORMAL),
+            (f" | {state.message}" if state.message else "", NORMAL),
+        ),
+    )
     *_, (rows, span, _, _), _ = rectangles
     rows, span = max(1, rows), max(1, span - 1)
     article_rows = (
@@ -145,7 +157,7 @@ def render(
     )
     state = _fit(
         state,
-        scrolloff=scrolloff,
+        scrolloff=display["scrolloff"],
         height=rows,
         article_height=len(article_rows) if article_rows is not None else None,
     )

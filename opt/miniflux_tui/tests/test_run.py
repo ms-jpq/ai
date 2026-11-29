@@ -2,15 +2,19 @@ from asyncio import Event as AsyncEvent
 from asyncio import Queue, wait_for
 from collections.abc import AsyncIterator
 from curses import window
+from dataclasses import replace
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock, Mock, patch
 
 from ..api import endpoints
 from ..api.client import Client
 from ..api.data import Entry
+from ..browser import paging
+from ..browser import repr as display
 from ..browser import run, spinner
-from ..browser.state import State
-from ..ranger.events import Event, Key
+from ..browser.catalog import Folder
+from ..browser.state import State, initialize
+from ..ranger.events import Event, Key, Resize
 from .fixtures import DISPLAY, entry, key_events, record_frames
 
 
@@ -34,10 +38,41 @@ class RunTests(IsolatedAsyncioTestCase):
         render.assert_called_once_with(
             screen,
             state=state,
+            rectangles=None,
             reading_width=65,
             reading_padding=3,
             scrolloff=3,
             column_ratios=(2, 3, 4),
+        )
+
+    async def test_resize_measures_for_paging_and_draws_once(self) -> None:
+        async def events(
+            screen: window, *, queue: Queue[Event]
+        ) -> AsyncIterator[Event]:
+            yield Resize(height=10, width=80)
+            yield Resize(height=16, width=80)
+
+        state = replace(
+            initialize(Folder(title="Dogs", children=(entry(1),))), reading=True
+        )
+        options = DISPLAY.copy()
+        options["reading_padding"] = 3
+        with (
+            patch.object(run, "initialize", return_value=state),
+            patch.object(run, "events", new=events),
+            patch.object(paging, "next_page", return_value=False) as next_page,
+            patch.object(display, "draw") as draw,
+        ):
+            await run._interact(
+                Mock(spec=window),
+                connection=Mock(spec=Client),
+                **options,
+            )
+        self.assertEqual(
+            [call.kwargs["page_size"] for call in next_page.call_args_list], [2, 8]
+        )
+        self.assertEqual(
+            [call.kwargs["rectangles"][-2][0] for call in draw.call_args_list], [2, 8]
         )
 
     async def test_animation_repaints_pending_load_and_stops_after_completion(

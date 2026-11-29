@@ -35,12 +35,12 @@ def layout(
     *,
     width: int,
     ratios: Iterable[int],
-    header: Sequence[Row],
-    footer: Sequence[Row],
+    header_rows: int,
+    footer_rows: int,
 ) -> tuple[Rectangle, ...]:
     weights = tuple(max(0, weight) for weight in ratios)
-    header_rows = min(len(header), height)
-    footer_rows = min(len(footer), height - header_rows)
+    header_rows = min(header_rows, height)
+    footer_rows = min(footer_rows, height - header_rows)
     rows = height - header_rows - footer_rows
     available = max(0, width - max(0, len(weights) - 1))
     total = sum(weights) or 1
