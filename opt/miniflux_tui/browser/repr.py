@@ -1,13 +1,25 @@
 from collections.abc import Iterable, Iterator
 from curses import A_BOLD, A_DIM, A_REVERSE, window
 from dataclasses import replace
+from functools import lru_cache
 from itertools import chain, islice, repeat
+from typing import TypedDict
 
 from ..api.data import Entry
-from ..ranger.tui import NORMAL, Rectangle, Row, Style, draw, layout
+from ..ranger.html import rows as html_rows
+from ..ranger.tui import NORMAL, Row, Style, centered_column, draw, layout
 from . import spinner
-from .html import rows as html_rows
 from .state import Folder, State, View, preview_view, selected, selection, unread
+
+
+class DisplayOptions(TypedDict):
+    reading_width: int
+    reading_padding: int
+    scrolloff: int
+    column_ratios: tuple[int, int, int]
+
+
+_article_rows = lru_cache(maxsize=1)(html_rows)
 
 
 def _fit(
@@ -31,15 +43,6 @@ def _fit(
             else max(0, min(state.scroll, scroll_end))
         ),
     )
-
-
-def _reading_rectangle(
-    rectangle: Rectangle, *, reading_width: int, padding: int
-) -> Rectangle:
-    height, width, y, x = rectangle
-    span = min(width, max(0, reading_width) + 1)
-    inset = max(0, min(padding, (height - 1) // 2))
-    return height - 2 * inset, span, y + inset, x + (width - max(0, span - 1)) // 2
 
 
 def _listing(
@@ -100,7 +103,7 @@ def render(
     if state.reading and isinstance(item, Entry):
         breadcrumb = f"{breadcrumb} / {item.title}"
     header = (((breadcrumb, Style(A_BOLD)),),)
-    footer = (
+    footer: tuple[Row, ...] = (
         (
             (
                 f"Σ {len(view.items)} | ● {unread(state)}",
@@ -129,15 +132,13 @@ def render(
         first, article, last = rectangles
         rectangles = (
             first,
-            _reading_rectangle(
-                article, reading_width=reading_width, padding=reading_padding
-            ),
+            centered_column(article, max_width=reading_width, padding=reading_padding),
             last,
         )
     *_, (rows, span, _, _), _ = rectangles
     rows, span = max(1, rows), max(1, span - 1)
     article_rows = (
-        tuple(html_rows(item.content, width=span, base_url=item.url))
+        _article_rows(item.content, width=span, base_url=item.url)
         if isinstance(item, Entry)
         else None
     )
@@ -146,6 +147,11 @@ def render(
         scrolloff=scrolloff,
         height=rows,
         article_height=len(article_rows) if article_rows is not None else None,
+    )
+    progress = (
+        f"{100 * state.scroll // state.scroll_end}%"
+        if state.reading and state.scroll_end
+        else ""
     )
     preview: Iterable[Row]
 
@@ -171,7 +177,8 @@ def render(
     draw(
         screen,
         rectangles=rectangles,
-        article_index=len(rectangles) - 2 if article_rows is not None else None,
+        footer_right=progress,
+        ansi_last_column=article_rows is not None,
         contents=(
             header,
             *(() if state.reading else _listings(state, height=rows)),

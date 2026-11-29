@@ -2,7 +2,9 @@ from argparse import ArgumentParser, Namespace
 from asyncio import run
 from contextlib import suppress
 from curses import curs_set, error, use_default_colors, window, wrapper
+from typing import Unpack
 
+from .browser.repr import DisplayOptions
 from .browser.run import interact
 
 
@@ -10,10 +12,7 @@ def _run(
     screen: window,
     *,
     url: str,
-    reading_width: int,
-    reading_padding: int,
-    scrolloff: int,
-    column_ratios: tuple[int, int, int],
+    **display: Unpack[DisplayOptions],
 ) -> None:
     screen.keypad(True)
     screen.nodelay(True)
@@ -21,16 +20,7 @@ def _run(
         curs_set(0)
     with suppress(error):
         use_default_colors()
-    run(
-        interact(
-            screen,
-            url=url,
-            reading_width=reading_width,
-            reading_padding=reading_padding,
-            scrolloff=scrolloff,
-            column_ratios=column_ratios,
-        )
-    )
+    run(interact(screen, url=url, **display))
 
 
 def _parse_args() -> Namespace:

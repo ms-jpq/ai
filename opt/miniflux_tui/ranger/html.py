@@ -1,18 +1,18 @@
 from collections.abc import Iterable, Iterator, Sequence
 from contextlib import closing
 from curses import A_BOLD, A_ITALIC, A_UNDERLINE
+from dataclasses import dataclass
 from html.parser import HTMLParser
 from itertools import groupby, islice
 from operator import itemgetter
-from os import linesep
 from textwrap import wrap
 from unicodedata import category, east_asian_width
 from urllib.parse import urljoin, urlsplit
 
-from ..ranger.tui import NORMAL, Row, Span, Style
+from .tui import NORMAL, Row, Span, Style, visible_char
 
 _BLOCK_TAGS = {
-    **dict.fromkeys(("p", "div", "li", "blockquote", "pre"), 0),
+    **dict.fromkeys(("p", "div", "ul", "ol", "li", "blockquote", "pre"), 0),
     **dict.fromkeys(("h1", "h2", "h3", "h4", "h5", "h6"), A_BOLD),
 }
 _ATTRS = _BLOCK_TAGS | {
@@ -38,7 +38,7 @@ def _normalize(characters: Iterable[Span]) -> Iterator[Span]:
             if not prev_space:
                 yield " ", style
         else:
-            yield " " if category(char) in {"Cc", "Cs"} else char, style
+            yield visible_char(char), style
         prev_space = is_space
 
 
@@ -96,10 +96,73 @@ def _target(href: str, *, base_url: str) -> str:
     return ""
 
 
-def _parse(html: str, *, base_url: str) -> list[Span]:
+@dataclass(slots=True)
+class _Tag:
+    name: str
+    style: Style
+    prefix: str = ""
+    number: int = 0
+
+
+def _marker(tag: str, stack: Sequence[_Tag]) -> str:
+    match tag:
+        case "blockquote":
+            return "│ "
+        case "li":
+            for parent in reversed(stack):
+                match parent.name:
+                    case "ol":
+                        parent.number += 1
+                        return f"{parent.number}. "
+                    case "ul":
+                        break
+            return "• "
+        case _:
+            return ""
+
+
+def _code(parts: Sequence[Span], *, width: int) -> Iterator[Row]:
+    line: list[Span] = []
+    for text, style in parts:
+        for char in text:
+            match char:
+                case "\n":
+                    yield from _cell_rows(line, width=width)
+                    line.clear()
+                case "\t":
+                    line.extend([(" ", style)] * (4 - len(line) % 4))
+                case _:
+                    line.append((visible_char(char), style))
+    if line:
+        yield from _cell_rows(line, width=width)
+
+
+def rows(html: str, *, width: int, base_url: str = "") -> tuple[tuple[Span, ...], ...]:
     parts: list[Span] = []
-    stack: list[tuple[str, Style]] = []
+    stack: list[_Tag] = []
+    output: list[tuple[Span, ...]] = []
+    gap = False
     hidden = 0
+
+    def flush(tag: str = "") -> None:
+        nonlocal gap
+        pre = any(opened.name == "pre" for opened in stack)
+        if parts and (pre or any(text.strip() for text, _ in parts)):
+            if gap and output:
+                output.append((("", NORMAL),))
+            gap = False
+            limit = max(0, width - 1)
+            prefix = "".join(tag.prefix for tag in stack)[:limit]
+            for opened in stack:
+                if opened.name == "li":
+                    opened.prefix = " " * len(opened.prefix)
+            continuation = "".join(tag.prefix for tag in stack)[:limit]
+            wrap_block = _code if pre else _wrap
+            for row in wrap_block(parts, width=width - len(prefix)):
+                output.append(((prefix, NORMAL), *row) if prefix else tuple(row))
+                prefix = continuation
+        parts.clear()
+        gap |= tag not in {"li", "div"}
 
     class _HTML(HTMLParser):
         def handle_starttag(
@@ -108,17 +171,24 @@ def _parse(html: str, *, base_url: str) -> list[Span]:
             nonlocal hidden
             if tag in _HIDDEN_TAGS:
                 hidden += 1
-            elif not hidden:
-                if tag == "br" or tag in _BLOCK_TAGS:
-                    parts.append((linesep, NORMAL))
-                if tag in _ATTRS:
-                    style = stack[-1][1] if stack else NORMAL
-                    url = (
-                        _target(dict(attrs).get("href") or "", base_url=base_url)
-                        if tag == "a"
-                        else style.url
+            if hidden:
+                return
+            if tag == "br":
+                parts.append(("\n", NORMAL))
+            if tag in _BLOCK_TAGS:
+                flush(tag)
+            if tag in _ATTRS:
+                style = stack[-1].style if stack else NORMAL
+                url = (
+                    _target(dict(attrs).get("href") or "", base_url=base_url)
+                    if tag == "a"
+                    else style.url
+                )
+                stack.append(
+                    _Tag(
+                        tag, Style(style.attrs | _ATTRS[tag], url), _marker(tag, stack)
                     )
-                    stack.append((tag, Style(style.attrs | _ATTRS[tag], url)))
+                )
 
         def handle_endtag(self, tag: str) -> None:
             nonlocal hidden
@@ -126,22 +196,20 @@ def _parse(html: str, *, base_url: str) -> list[Span]:
                 hidden = max(0, hidden - 1)
             elif not hidden:
                 if tag in _BLOCK_TAGS:
-                    parts.append((linesep, NORMAL))
+                    flush(tag)
                 for index in range(len(stack) - 1, -1, -1):
-                    opened_tag, _ = stack[index]
-                    if opened_tag == tag:
+                    if stack[index].name == tag:
                         del stack[index:]
                         break
 
         def handle_data(self, data: str) -> None:
             if not hidden:
-                parts.append((data, stack[-1][1] if stack else NORMAL))
+                if not any(tag.name == "pre" for tag in stack):
+                    data = data.replace("\r", " ").replace("\n", " ")
+                parts.append((data, stack[-1].style if stack else NORMAL))
 
     with closing(_HTML()) as parser:
         parser.feed(html)
 
-    return parts
-
-
-def rows(html: str, *, width: int, base_url: str = "") -> Iterator[Row]:
-    yield from _wrap(_parse(html, base_url=base_url), width=width)
+    flush()
+    return tuple(output) if output else tuple(map(tuple, _wrap((), width=width)))

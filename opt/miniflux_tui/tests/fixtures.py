@@ -2,12 +2,21 @@ from asyncio import Queue
 from collections.abc import AsyncIterator, Iterator
 from contextlib import contextmanager
 from curses import window
+from typing import Unpack
 from unittest.mock import patch
 
 from ..api.data import Entry
 from ..browser import run
+from ..browser.repr import DisplayOptions
 from ..browser.state import State
 from ..ranger.events import Event, Key
+
+DISPLAY: DisplayOptions = {
+    "reading_width": 80,
+    "reading_padding": 0,
+    "scrolloff": 3,
+    "column_ratios": (1, 3, 5),
+}
 
 
 def entry(identifier: int) -> Entry:
@@ -38,10 +47,7 @@ def record_frames() -> Iterator[list[State]]:
         screen: window,
         *,
         state: State,
-        reading_width: int,
-        reading_padding: int,
-        scrolloff: int,
-        column_ratios: tuple[int, int, int],
+        **display: Unpack[DisplayOptions],
     ) -> tuple[State, int]:
         frames.append(state)
         return state, 10

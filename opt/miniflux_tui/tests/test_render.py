@@ -39,6 +39,37 @@ def _terminal(*, height: int = 24, width: int = 80) -> Iterator[tuple[Mock, Mock
 
 
 class RenderTests(TestCase):
+    def test_reading_progress_aligns_with_terminal(self) -> None:
+        for lines, scroll, expected in (
+            (8, 0, "0%"),
+            (8, 2, "50%"),
+            (8, 99, "100%"),
+            (4, 0, ""),
+        ):
+            state = _article_state("<br>".join(["Dog"] * lines), reading=True)
+            with (
+                self.subTest(lines=lines, scroll=scroll),
+                _terminal(height=6, width=40) as (screen, _),
+                patch.object(display, "draw", wraps=tui.draw) as draw,
+            ):
+                render(
+                    screen,
+                    state=replace(state, scroll=scroll, message="saved"),
+                    reading_width=20,
+                    reading_padding=0,
+                    scrolloff=3,
+                    column_ratios=(1, 3, 5),
+                )
+                footer = draw.call_args.kwargs["contents"][-1]
+                text = "".join(text for row in footer for text, _ in row)
+                self.assertEqual(text, "Σ 1 | ● 1 | saved")
+                if expected:
+                    screen.insstr.assert_called_once_with(
+                        5, 40 - len(expected), expected, 0
+                    )
+                else:
+                    screen.insstr.assert_not_called()
+
     def test_scrolloff_positions_the_list_cursor_within_the_viewport(self) -> None:
         items = tuple(entry(i) for i in range(20))
         view = View(folder=Folder(title="Dogs", children=items), items=items, cursor=10)

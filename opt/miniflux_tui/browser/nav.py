@@ -2,9 +2,23 @@ from dataclasses import replace
 
 from ..api.data import Category, Entry, Feed
 from .keymap import Action
-from .state import Folder, Source, State, preview_view, selected, selection, set_view
+from .state import (
+    CatalogSource,
+    Folder,
+    Source,
+    State,
+    preview_view,
+    selected,
+    selection,
+    set_view,
+)
 
-_LEGENDS = {"all": "∀", "unread": "●", "history": "○", "categories": "≡"}
+_LEGENDS: dict[CatalogSource, str] = {
+    "all": "∀",
+    "unread": "●",
+    "history": "○",
+    "categories": "≡",
+}
 
 
 def folder(source: Source) -> Folder:
@@ -13,15 +27,7 @@ def folder(source: Source) -> Folder:
 
 
 def catalog() -> Folder:
-    return Folder(
-        title="~",
-        children=(
-            folder("all"),
-            folder("unread"),
-            folder("history"),
-            folder("categories"),
-        ),
-    )
+    return Folder(title="~", children=tuple(map(folder, _LEGENDS)))
 
 
 def url(state: State, *, action: Action, base_url: str) -> str | None:
@@ -49,17 +55,17 @@ def url(state: State, *, action: Action, base_url: str) -> str | None:
     return base_url.rstrip("/") + resource
 
 
+def _select_cursor(state: State, *, cursor: int) -> State:
+    view = replace(state.stack[-1], cursor=cursor)
+    return replace(state, stack=(*state.stack[:-1], view), scroll=0)
+
+
 def _move(state: State, *, delta: int, page_size: int) -> State:
     if state.reading:
         return replace(state, scroll=max(0, state.scroll + delta))
     view = state.stack[-1]
     count = len(view.items) + (page_size if view.more else 0)
-    view = replace(view, cursor=max(0, min(count - 1, view.cursor + delta)))
-    return replace(
-        state,
-        stack=(*state.stack[:-1], view),
-        scroll=0,
-    )
+    return _select_cursor(state, cursor=max(0, min(count - 1, view.cursor + delta)))
 
 
 def update(state: State, *, action: Action, page_size: int = 1) -> State:
@@ -137,7 +143,5 @@ def update(state: State, *, action: Action, page_size: int = 1) -> State:
             dest = view.items[cursor]
             if action == Action.READ_NEXT and state.reading and isinstance(dest, Entry):
                 state = replace(state, read=state.read | {dest.id})
-            return replace(
-                state, stack=(*state.stack[:-1], replace(view, cursor=cursor)), scroll=0
-            )
+            return _select_cursor(state, cursor=cursor)
     return state

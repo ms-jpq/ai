@@ -8,7 +8,7 @@ from ..api.client import Client
 from ..api.data import Category, Entry, Feed
 from ..browser import run
 from ..browser.state import Folder, Source, State, View
-from .fixtures import key_events, record_frames
+from .fixtures import DISPLAY, key_events, record_frames
 
 
 class LinkKeysTests(IsolatedAsyncioTestCase):
@@ -87,10 +87,7 @@ class LinkKeysTests(IsolatedAsyncioTestCase):
                         run._interact(
                             Mock(spec=window),
                             connection=connection,
-                            reading_width=80,
-                            reading_padding=0,
-                            scrolloff=3,
-                            column_ratios=(1, 3, 5),
+                            **DISPLAY,
                         ),
                         timeout=2,
                     )
@@ -110,10 +107,7 @@ class LinkKeysTests(IsolatedAsyncioTestCase):
             await run._interact(
                 Mock(spec=window),
                 connection=Mock(spec=Client),
-                reading_width=80,
-                reading_padding=0,
-                scrolloff=3,
-                column_ratios=(1, 3, 5),
+                **DISPLAY,
             )
         browser.assert_not_called()
 
@@ -144,10 +138,7 @@ class LinkKeysTests(IsolatedAsyncioTestCase):
                         connection=Mock(
                             spec=Client, url="https://reader.invalid/miniflux/"
                         ),
-                        reading_width=80,
-                        reading_padding=0,
-                        scrolloff=3,
-                        column_ratios=(1, 3, 5),
+                        **DISPLAY,
                     )
                 self.assertEqual(
                     [call.args for call in browser.call_args_list],

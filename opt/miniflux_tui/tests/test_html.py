@@ -1,10 +1,51 @@
 from curses import A_BOLD, A_ITALIC, A_UNDERLINE
 from unittest import TestCase
 
-from ..browser.html import rows
+from ..ranger.html import rows
 
 
 class HtmlTests(TestCase):
+    def test_source_line_breaks_reflow_across_inline_styles(self) -> None:
+        compact = '<p>Take the <a href="/walk"><b>long way</b></a> home.<br>Rest.</p>'
+        indented = """
+            <p>Take the
+                <a href="/walk"><b>long
+                    way</b></a>
+                home.<br>Rest.</p>
+        """
+        for width in (8, 80):
+            with self.subTest(width=width):
+                expected, actual = (
+                    rows(html, width=width, base_url="https://dogs.invalid")
+                    for html in (compact, indented)
+                )
+                self.assertEqual(actual, expected)
+                self.assertEqual(actual[-1][0][0], "Rest.")
+
+    def test_structured_blocks(self) -> None:
+        for html, width, expected in (
+            (
+                "<ul><li>one two three</li><li>four</li></ul>",
+                10,
+                ["• one two", "  three", "• four"],
+            ),
+            (
+                "<blockquote><ol><li>one two</li><li>three</li></ol></blockquote>",
+                10,
+                ["│ 1. one", "│    two", "│ 2. three"],
+            ),
+            ("<pre>if x:\n\ty()\n\nend</pre>", 10, ["if x:", "    y()", "", "end"]),
+            ("<blockquote>犬</blockquote>", 1, ["�"]),
+        ):
+            with self.subTest(html=html, width=width):
+                self.assertEqual(
+                    [
+                        "".join(text for text, _ in row)
+                        for row in rows(html, width=width)
+                    ],
+                    expected,
+                )
+
     def test_styled_rows(self) -> None:
         cases = (
             ("", 10, ((("", 0),),)),

@@ -10,6 +10,7 @@ from curses import (
     error,
     getmouse,
     mousemask,
+    resizeterm,
     window,
 )
 from dataclasses import dataclass
@@ -71,4 +72,7 @@ async def events(screen: window, *, queue: Queue[Event]) -> AsyncGenerator[Event
         on_resize()
         on_input()
         while True:
-            yield await queue.get()
+            event = await queue.get()
+            if isinstance(event, Resize):
+                resizeterm(event.height, event.width)
+            yield event

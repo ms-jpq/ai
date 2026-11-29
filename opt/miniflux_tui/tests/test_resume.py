@@ -14,7 +14,7 @@ from ..api.data import Category, Entry, Feed
 from ..browser import bookmark, nav, paging, resume, run
 from ..browser.bookmark import Bookmark, Location
 from ..browser.state import Folder, State, selected
-from .fixtures import entry, key_events, record_frames
+from .fixtures import DISPLAY, entry, key_events, record_frames
 
 
 def _saved(identifier: int, *, source: str = "all") -> Bookmark:
@@ -47,10 +47,7 @@ class ResumeTests(IsolatedAsyncioTestCase):
                         Mock(spec=window),
                         connection=Mock(spec=Client),
                         bookmark_file=file,
-                        reading_width=80,
-                        reading_padding=0,
-                        scrolloff=3,
-                        column_ratios=(1, 3, 5),
+                        **DISPLAY,
                     )
                 saved = bookmark.read(file)
                 assert saved is not None
@@ -61,10 +58,7 @@ class ResumeTests(IsolatedAsyncioTestCase):
                         Mock(spec=window),
                         connection=Mock(spec=Client),
                         bookmark_file=file,
-                        reading_width=80,
-                        reading_padding=0,
-                        scrolloff=3,
-                        column_ratios=(1, 3, 5),
+                        **DISPLAY,
                     )
                 self.assertEqual(selected(frames[-1].stack[-1]), nav.folder("history"))
                 self.assertEqual(bookmark.read(file), saved)
@@ -85,10 +79,7 @@ class ResumeTests(IsolatedAsyncioTestCase):
                     Mock(spec=window),
                     connection=Mock(spec=Client),
                     bookmark_file=file,
-                    reading_width=80,
-                    reading_padding=0,
-                    scrolloff=3,
-                    column_ratios=(1, 3, 5),
+                    **DISPLAY,
                 )
             self.assertEqual(bookmark.read(file), saved)
 

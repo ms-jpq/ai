@@ -7,7 +7,8 @@ from typing import Literal
 from ..api.data import Category, Entry, Feed
 from ..ranger.tui import Rectangle
 
-type Source = Category | Feed | Literal["unread", "all", "history", "categories"]
+type CatalogSource = Literal["unread", "all", "history", "categories"]
+type Source = Category | Feed | CatalogSource
 
 
 @dataclass(frozen=True, slots=True)

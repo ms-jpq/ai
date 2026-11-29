@@ -19,6 +19,17 @@ type Rectangle = tuple[int, int, int, int]
 NORMAL = Style()
 
 
+def visible_char(char: str) -> str:
+    return " " if category(char) in {"Cc", "Cs"} else char
+
+
+def centered_column(rectangle: Rectangle, *, max_width: int, padding: int) -> Rectangle:
+    height, width, y, x = rectangle
+    span = min(width, max(0, max_width) + 1)
+    inset = max(0, min(padding, (height - 1) // 2))
+    return height - 2 * inset, span, y + inset, x + (width - max(0, span - 1)) // 2
+
+
 def layout(
     height: int,
     *,
@@ -54,10 +65,7 @@ def _drawbox(screen: window, *, rectangle: Rectangle, lines: Iterable[Row]) -> N
     for row, spans in enumerate(rows):
         pad.move(row, 0)
         for text, style in spans:
-            visible = "".join(
-                " " if category(char) in {"Cc", "Cs"} else char for char in text
-            )
-            pad.addstr(visible, style.attrs)
+            pad.addstr("".join(map(visible_char, text)), style.attrs)
     pad.resize(height, width - 1)
     pad.overwrite(screen, 0, 0, y, x, y + height - 1, x + width - 2)
 
@@ -79,7 +87,7 @@ def _span_output(span: Span) -> str:
     return f"\x1b[{codes}m{text}\x1b[0m" if codes else text
 
 
-def _article_output(rectangle: Rectangle, lines: Iterable[Row]) -> str:
+def _ansi_output(rectangle: Rectangle, lines: Iterable[Row]) -> str:
     height, width, y, x = rectangle
     if width <= 1 or height <= 0:
         return ""
@@ -101,7 +109,8 @@ def draw(
     *,
     rectangles: Sequence[Rectangle],
     contents: Iterable[Iterable[Row]],
-    article_index: int | None = None,
+    ansi_last_column: bool = False,
+    footer_right: str = "",
 ) -> None:
     from curses import ACS_VLINE
 
@@ -112,10 +121,13 @@ def draw(
 
     output = ""
     for index, (rectangle, lines) in enumerate(zip(rectangles, contents, strict=True)):
-        if index == article_index:
-            output = _article_output(rectangle, lines)
+        if ansi_last_column and index == len(rectangles) - 2:
+            output = _ansi_output(rectangle, lines)
         else:
             _drawbox(screen, rectangle=rectangle, lines=lines)
+    height, width, y, x = rectangles[-1]
+    if height and footer_right and len(footer_right) <= width:
+        screen.insstr(y, x + width - len(footer_right), footer_right, 0)
     screen.noutrefresh()
     doupdate()
     if output:

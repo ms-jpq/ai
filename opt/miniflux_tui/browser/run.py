@@ -9,11 +9,12 @@ from asyncio import (
     to_thread,
 )
 from contextlib import aclosing
-from curses import resizeterm, window
+from curses import window
 from dataclasses import replace
 from functools import partial
 from http.client import HTTPException
 from pathlib import Path
+from typing import Unpack
 from webbrowser import Error as BrowserError
 from webbrowser import open_new_tab
 
@@ -22,7 +23,7 @@ from ..api.client import Client, connect
 from ..ranger.events import Event, Key, Resize, events
 from . import bookmark, nav, paging, resume, spinner
 from .keymap import BINDINGS, Action, resolve
-from .repr import render
+from .repr import DisplayOptions, render
 from .state import (
     State,
     View,
@@ -39,20 +40,10 @@ async def _interact(
     screen: window,
     *,
     connection: Client,
-    reading_width: int,
-    reading_padding: int,
-    scrolloff: int,
-    column_ratios: tuple[int, int, int],
     bookmark_file: Path | None = None,
+    **display: Unpack[DisplayOptions],
 ) -> None:
-    paint = partial(
-        render,
-        screen,
-        reading_width=reading_width,
-        reading_padding=reading_padding,
-        scrolloff=scrolloff,
-        column_ratios=column_ratios,
-    )
+    paint = partial(render, screen, **display)
     state = initialize(nav.catalog())
     pages: paging.Pages = {}
     last_saved: bookmark.Bookmark | None = None
@@ -145,8 +136,7 @@ async def _interact(
         try:
             async for event in updates:
                 match event:
-                    case Resize(height=height, width=width):
-                        resizeterm(height, width)
+                    case Resize():
                         state, rows = paint(state=state)
                     case Key(code=code):
                         action, prefix = resolve(code, prefix=prefix)
@@ -218,41 +208,25 @@ async def interact(
     screen: window,
     *,
     url: str,
-    reading_width: int,
-    reading_padding: int,
-    scrolloff: int,
-    column_ratios: tuple[int, int, int],
+    **display: Unpack[DisplayOptions],
 ) -> None:
     try:
         with connect(url) as connection:
             await _interact(
                 screen,
                 connection=connection,
-                reading_width=reading_width,
-                reading_padding=reading_padding,
-                scrolloff=scrolloff,
-                column_ratios=column_ratios,
                 bookmark_file=bookmark.path(connection.url),
+                **display,
             )
     except _ERRORS as error:
         state = State(message=f"⚠ ↔ {error}")
         screen.redrawwin()
         queue: Queue[Event] = Queue()
         async with aclosing(events(screen, queue=queue)) as updates:
-            paint = partial(
-                render,
-                screen,
-                state=state,
-                reading_width=reading_width,
-                reading_padding=reading_padding,
-                scrolloff=scrolloff,
-                column_ratios=column_ratios,
-            )
+            paint = partial(render, screen, state=state, **display)
             paint()
             async for event in updates:
                 match event:
-                    case Resize(height=height, width=width):
-                        resizeterm(height, width)
                     case Key(code=code) if BINDINGS.get(code) == Action.QUIT:
                         break
                 paint()

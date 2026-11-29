@@ -11,7 +11,7 @@ from ..api.data import Entry
 from ..browser import run, spinner
 from ..browser.state import State
 from ..ranger.events import Event, Key
-from .fixtures import entry, key_events, record_frames
+from .fixtures import DISPLAY, entry, key_events, record_frames
 
 
 class RunTests(IsolatedAsyncioTestCase):
@@ -91,10 +91,7 @@ class RunTests(IsolatedAsyncioTestCase):
                         run._interact(
                             Mock(spec=window),
                             connection=Mock(spec=Client),
-                            reading_width=80,
-                            reading_padding=0,
-                            scrolloff=3,
-                            column_ratios=(1, 3, 5),
+                            **DISPLAY,
                         ),
                         timeout=2,
                     )
@@ -120,10 +117,7 @@ class RunTests(IsolatedAsyncioTestCase):
                         run._interact(
                             Mock(spec=window),
                             connection=connection,
-                            reading_width=80,
-                            reading_padding=0,
-                            scrolloff=3,
-                            column_ratios=(1, 3, 5),
+                            **DISPLAY,
                         ),
                         timeout=2,
                     )
