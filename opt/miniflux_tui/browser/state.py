@@ -55,14 +55,12 @@ def selection(state: State) -> range:
     return range(first, last + 1)
 
 
-def preview_view(state: State) -> View | None:
-    match selected(state.stack[-1]), state.preview:
-        case Folder() as folder, View() as preview if preview.folder is folder:
-            return preview
-        case Folder(children=children) as folder, _:
-            return View(folder=folder, items=children or (), more=children is None)
-        case _:
-            return None
+def preview_view(state: State, *, folder: Folder) -> View:
+    if state.preview is not None and state.preview.folder is folder:
+        return state.preview
+    return View(
+        folder=folder, items=folder.children or (), more=folder.children is None
+    )
 
 
 def set_view(state: State, *, view: View) -> State:
@@ -103,4 +101,8 @@ def apply_entry_statuses(
 
 
 def refresh_preview(state: State) -> State:
-    return replace(state, preview=preview_view(state))
+    item = selected(state.stack[-1])
+    return replace(
+        state,
+        preview=preview_view(state, folder=item) if isinstance(item, Folder) else None,
+    )

@@ -193,7 +193,8 @@ def render(
 
     if article_rows is not None:
         preview = islice(article_rows, state.scroll, None)
-    elif (folder_view := preview_view(state)) is not None:
+    elif isinstance(item, Folder):
+        folder_view = preview_view(state, folder=item)
         preview = _listing(
             folder_view,
             read=state.read,

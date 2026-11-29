@@ -6,7 +6,7 @@ from .keymap import Action
 from .state import State, preview_view, selected, selection, set_view
 
 
-def url(state: State, *, action: Action, base_url: str) -> str | None:
+def url(state: State, *, action: Action, base_url: str) -> str:
     match selected(state.stack[-1]):
         case Entry(id=identifier, url=original, comments_url=comments):
             match action:
@@ -27,7 +27,7 @@ def url(state: State, *, action: Action, base_url: str) -> str | None:
         case Folder(source=None):
             resource = "/"
         case _:
-            return None
+            return ""
     return base_url.rstrip("/") + resource
 
 
@@ -82,8 +82,10 @@ def update(state: State, *, action: Action, page_size: int = 1) -> State:
                 return replace(
                     state, reading=True, anchor=None, read=state.read | {item.id}
                 )
-            child = preview_view(state)
-            if child is not None and (child.items or child.folder.children is None):
+            if isinstance(item, Folder):
+                child = preview_view(state, folder=item)
+                if not child.items and item.children is not None:
+                    return state
                 return replace(
                     state, scroll=0, anchor=None, stack=(*state.stack, child)
                 )

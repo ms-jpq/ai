@@ -1,7 +1,7 @@
 from contextlib import suppress
 from dataclasses import asdict, dataclass
 from hashlib import sha256
-from json import JSONDecodeError, dump, loads
+from json import dump, loads
 from pathlib import Path
 from re import fullmatch
 from tempfile import NamedTemporaryFile
@@ -19,7 +19,7 @@ class Location:
     offset: int
 
     @classmethod
-    def parse(cls, value: object) -> Self | None:
+    def parse(cls, value: object) -> Self:
         match value:
             case {
                 "target": str(target),
@@ -34,7 +34,7 @@ class Location:
                     cursor=cursor,
                     offset=offset,
                 )
-        return None
+        raise ValueError("Invalid bookmark location")
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,7 +44,7 @@ class Bookmark:
     scroll: int
 
     @classmethod
-    def parse(cls, value: object) -> Self | None:
+    def parse(cls, value: object) -> Self:
         match value:
             case {
                 "version": 2,
@@ -52,17 +52,12 @@ class Bookmark:
                 "reading": bool(reading),
                 "scroll": int(scroll),
             }:
-                parsed = []
-                for item in locations:
-                    if (location := Location.parse(item)) is None:
-                        return None
-                    parsed.append(location)
                 return cls(
-                    locations=tuple(parsed),
+                    locations=tuple(map(Location.parse, locations)),
                     reading=reading,
                     scroll=scroll,
                 )
-        return None
+        raise ValueError("Invalid bookmark")
 
 
 def item_key(item: Item | None) -> str:
@@ -100,7 +95,7 @@ def path(url: str) -> Path:
 
 
 def read(file: Path) -> Bookmark | None:
-    with suppress(FileNotFoundError, JSONDecodeError, UnicodeDecodeError):
+    with suppress(FileNotFoundError, ValueError):
         return Bookmark.parse(loads(file.read_text(encoding="utf-8")))
     return None
 

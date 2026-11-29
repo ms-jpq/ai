@@ -75,10 +75,11 @@ async def restore(saved: Bookmark, *, connection: Client) -> tuple[State, paging
         if not found:
             break
         if len(state.stack) < len(saved.locations):
-            child = preview_view(state)
-            if child is None:
+            item = selected(view)
+            if not isinstance(item, catalog.Folder):
                 found = False
                 break
+            child = preview_view(state, folder=item)
             state = replace(state, stack=(*state.stack, child))
 
     return (

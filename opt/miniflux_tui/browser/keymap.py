@@ -11,6 +11,8 @@ from enum import Enum, auto
 
 
 class Action(Enum):
+    IGNORE = auto()
+    PREFIX = auto()
     QUIT = auto()
     BACK = auto()
     OPEN = auto()
@@ -61,8 +63,8 @@ _KEYS = {
 BINDINGS = {key: action for action, keys in _KEYS.items() for key in keys}
 
 
-def resolve(code: int, *, prefix: bool) -> tuple[Action | None, bool]:
-    action = BINDINGS.get(code)
+def resolve(code: int, *, prefix: bool) -> Action:
+    action = BINDINGS.get(code, Action.IGNORE)
     if action == Action.TOP and not prefix:
-        return None, True
-    return action, False
+        return Action.PREFIX
+    return action

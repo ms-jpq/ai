@@ -128,7 +128,7 @@ async def _interact(
             queue.put_nowait(None)
 
     rows = 1
-    prefix = False
+    action = Action.IGNORE
     repaint: TimerHandle | None = None
     loop = get_running_loop()
     queue.put_nowait(None)
@@ -143,9 +143,9 @@ async def _interact(
                         )
                         rows = max(1, rectangles[-2][0])
                     case Key(code=code):
-                        action, prefix = resolve(code, prefix=prefix)
+                        action = resolve(code, prefix=action is Action.PREFIX)
                         match action:
-                            case None:
+                            case Action.PREFIX | Action.IGNORE:
                                 continue
                             case Action.QUIT if not state.reading:
                                 break
@@ -154,11 +154,9 @@ async def _interact(
                                 | Action.OPEN_MINIFLUX
                                 | Action.OPEN_COMMENTS
                             ):
-                                if (
-                                    url := nav.url(
-                                        state, action=action, base_url=connection.url
-                                    )
-                                ) is not None:
+                                if url := nav.url(
+                                    state, action=action, base_url=connection.url
+                                ):
                                     tg.create_task(browse(url))
                         previous = state
                         resume_failed = False

@@ -20,6 +20,17 @@ from .fixtures import entry
 
 
 class StateTests(TestCase):
+    def test_unbound_key_cancels_pending_prefix(self) -> None:
+        action = Action.IGNORE
+        resolved = []
+        for key in "g?ggj":
+            action = resolve(ord(key), prefix=action is Action.PREFIX)
+            resolved.append(action)
+        self.assertEqual(
+            resolved,
+            [Action.PREFIX, Action.IGNORE, Action.PREFIX, Action.TOP, Action.DOWN],
+        )
+
     def test_shift_j_and_k_mark_the_departing_entry_in_either_mode(self) -> None:
         items = (entry(1), entry(2), entry(3))
         folder = Folder(title="Dogs", children=items)
@@ -28,8 +39,7 @@ class StateTests(TestCase):
                 with self.subTest(reading=reading, key=key, start=start):
                     view = View(folder=folder, items=items, cursor=start)
                     state = State(stack=(view,), reading=reading, scroll=4)
-                    action, _ = resolve(ord(key), prefix=False)
-                    assert action is not None
+                    action = resolve(ord(key), prefix=False)
                     result = update(state, action=action)
                     self.assertEqual(result.stack[-1].cursor, end)
                     self.assertEqual(result.read, {items[start].id})
@@ -47,10 +57,8 @@ class StateTests(TestCase):
     def test_enter_toggles_article_reading_without_losing_position(self) -> None:
         for key in (ord("\n"), ord("\r"), KEY_ENTER):
             with self.subTest(key=key):
-                action, prefix = resolve(key, prefix=False)
+                action = resolve(key, prefix=False)
                 self.assertEqual(action, Action.TOGGLE_READING)
-                self.assertFalse(prefix)
-                assert action is not None
                 folder = Folder(title="Dogs", children=(entry(1), entry(2)))
                 initial = State(
                     stack=(View(folder=folder, items=folder.children or (), cursor=1),),
@@ -74,18 +82,15 @@ class StateTests(TestCase):
         )
         for key in (ord("l"), KEY_RIGHT):
             with self.subTest(key=key):
-                action, _ = resolve(key, prefix=False)
+                action = resolve(key, prefix=False)
                 self.assertEqual(action, Action.OPEN)
-                assert action is not None
                 self.assertEqual(update(state, action=action), state)
 
     def test_quarter_page_keys_in_list_and_article(self) -> None:
         items = tuple(entry(i) for i in range(40))
         folder = Folder(title="Dogs", children=items)
         for key, direction in (("u", -1), ("d", 1)):
-            action, prefix = resolve(ord(key), prefix=False)
-            assert action is not None
-            self.assertFalse(prefix)
+            action = resolve(ord(key), prefix=False)
             for page_size, step in ((1, 1), (3, 1), (20, 5), (23, 5)):
                 for reading in (False, True):
                     with self.subTest(key=key, page_size=page_size, reading=reading):
@@ -209,8 +214,7 @@ class StateTests(TestCase):
     def test_preview_page_survives_descent(self) -> None:
         folder = Folder(title="Dogs", children=None)
         state = refresh_preview(initialize(Folder(title="~", children=(folder,))))
-        preview = preview_view(state)
-        assert preview is not None
+        preview = preview_view(state, folder=folder)
         items = tuple(entry(i) for i in range(BATCH_SIZE))
         state = append_page(state, items=items, token=preview.token)
         state = update(state, action=Action.OPEN)

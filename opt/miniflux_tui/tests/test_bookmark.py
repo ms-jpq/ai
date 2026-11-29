@@ -82,6 +82,7 @@ class BookmarkTests(TestCase):
                 valid | {"version": 3},
                 valid | {"version": True},
                 valid | {"reading": 1},
+                valid | {"locations": [location, {}]},
                 *(
                     valid | {"locations": [location | change]}
                     for change in (
