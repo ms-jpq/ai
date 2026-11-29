@@ -5,6 +5,10 @@
   },
   "approvals_reviewer": "user",
   "check_for_update_on_startup": false,
+  "features": {
+    "apps": false,
+    "daemon_auto_start": false
+  },
   "sandbox_mode": "danger-full-access",
   "shell_environment_policy": {
     "ignore_default_excludes": true,
