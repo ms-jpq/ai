@@ -1,5 +1,3 @@
-from collections.abc import AsyncIterator
-from curses import window
 from dataclasses import replace
 from http.client import HTTPMessage
 from pathlib import Path
@@ -13,9 +11,9 @@ from ..api.client import Client
 from ..api.data import Category, Entry, Feed
 from ..browser import bookmark, catalog, paging, resume, run
 from ..browser.bookmark import Bookmark, Location
-from ..browser.catalog import Folder, Item
-from ..browser.state import State, selected
-from .fixtures import DISPLAY, entry, key_events, record_frames
+from ..browser.catalog import Item
+from ..browser.state import State, View, selected
+from .fixtures import DISPLAY, entry, key_events, record_frames, screen
 
 
 def _saved(identifier: int, *, source: str = "all") -> Bookmark:
@@ -32,9 +30,9 @@ def _saved(identifier: int, *, source: str = "all") -> Bookmark:
 class ResumeTests(IsolatedAsyncioTestCase):
     async def test_interaction_saves_and_restores_position(self) -> None:
         async def fetch(
-            node: Folder, *, connection: Client
-        ) -> AsyncIterator[tuple[Entry, ...]]:
-            yield ()
+            view: View, *, connection: Client, page_size: int
+        ) -> tuple[Entry, ...]:
+            return ()
 
         with TemporaryDirectory() as directory:
             file = Path(directory) / "bookmark.json"
@@ -45,7 +43,7 @@ class ResumeTests(IsolatedAsyncioTestCase):
             ):
                 with key_events("jjq"):
                     await run._interact(
-                        Mock(spec=window),
+                        screen(),
                         connection=Mock(spec=Client),
                         bookmark_file=file,
                         **DISPLAY,
@@ -56,7 +54,7 @@ class ResumeTests(IsolatedAsyncioTestCase):
                 self.assertEqual(location.target, "history")
                 with key_events(None, "q"):
                     await run._interact(
-                        Mock(spec=window),
+                        screen(),
                         connection=Mock(spec=Client),
                         bookmark_file=file,
                         **DISPLAY,
@@ -79,28 +77,30 @@ class ResumeTests(IsolatedAsyncioTestCase):
                 patch.object(run, "render", return_value=(State(), 10)),
             ):
                 await run._interact(
-                    Mock(spec=window),
+                    screen(),
                     connection=Mock(spec=Client),
                     bookmark_file=file,
                     **DISPLAY,
                 )
             self.assertEqual(bookmark.read(file), saved)
 
-    async def test_entry_identity_and_page_iterator_survive_resume(self) -> None:
-        async def fetch(
-            node: Folder, *, connection: Client
-        ) -> AsyncIterator[tuple[Entry, ...]]:
-            for start in (30, 20, 10):
-                yield tuple(
-                    entry(identifier) for identifier in range(start, start - 10, -1)
-                )
-
+    async def test_resume_continues_at_last_entry_after_resize(self) -> None:
+        requests = AsyncMock(
+            side_effect=[
+                tuple(entry(i) for i in range(30, 20, -1)),
+                tuple(entry(i) for i in range(20, 10, -1)),
+                tuple(entry(i) for i in range(10, 5, -1)),
+            ]
+        )
         with (
-            patch.object(paging, "fetch", new=fetch),
+            patch.object(endpoints, "entry_page", requests),
             patch.object(endpoints, "entry") as direct,
         ):
-            state, pages = await resume.restore(
-                _saved(16), connection=Mock(spec=Client)
+            state = await resume.restore(
+                _saved(16), connection=Mock(spec=Client), page_size=10
+            )
+            next_batch = await paging.fetch(
+                state.stack[-1], connection=Mock(spec=Client), page_size=5
             )
         direct.assert_not_called()
         view = state.stack[-1]
@@ -109,15 +109,20 @@ class ResumeTests(IsolatedAsyncioTestCase):
         self.assertEqual(view.offset, 10)
         self.assertTrue(state.reading)
         self.assertEqual(state.scroll, 7)
+        self.assertEqual(next_batch, tuple(entry(i) for i in range(10, 5, -1)))
         self.assertEqual(
-            await anext(pages[view.token]), tuple(entry(i) for i in range(10, 0, -1))
+            [
+                (call.kwargs["limit"], call.kwargs["before_entry_id"])
+                for call in requests.await_args_list
+            ],
+            [(10, None), (10, 21), (5, 11)],
         )
 
     async def test_read_article_missing_from_unread_list_is_restored(self) -> None:
         async def fetch(
-            node: Folder, *, connection: Client
-        ) -> AsyncIterator[tuple[Entry, ...]]:
-            yield tuple(entry(i) for i in (20, 19, 17, 16, 15, 14, 13, 12, 11, 10))
+            view: View, *, connection: Client, page_size: int
+        ) -> tuple[Entry, ...]:
+            return tuple(entry(i) for i in (20, 19, 17, 16, 15, 14, 13, 12, 11, 10))
 
         restored_entry = replace(entry(18), status="read")
         with (
@@ -126,8 +131,8 @@ class ResumeTests(IsolatedAsyncioTestCase):
                 endpoints, "entry", new=AsyncMock(return_value=restored_entry)
             ) as direct,
         ):
-            state, _ = await resume.restore(
-                _saved(18, source="unread"), connection=Mock(spec=Client)
+            state = await resume.restore(
+                _saved(18, source="unread"), connection=Mock(spec=Client), page_size=10
             )
         self.assertEqual(selected(state.stack[-1]), restored_entry)
         self.assertIn(18, state.read)
@@ -138,9 +143,9 @@ class ResumeTests(IsolatedAsyncioTestCase):
         self,
     ) -> None:
         async def fetch(
-            node: Folder, *, connection: Client
-        ) -> AsyncIterator[tuple[Entry, ...]]:
-            yield (entry(20),)
+            view: View, *, connection: Client, page_size: int
+        ) -> tuple[Entry, ...]:
+            return (entry(20),)
 
         for failure in (
             HTTPError("", 404, "missing", HTTPMessage(), None),
@@ -152,8 +157,8 @@ class ResumeTests(IsolatedAsyncioTestCase):
                 patch.object(endpoints, "entry", new=AsyncMock(side_effect=failure)),
             ):
                 if isinstance(failure, HTTPError):
-                    state, _ = await resume.restore(
-                        _saved(18), connection=Mock(spec=Client)
+                    state = await resume.restore(
+                        _saved(18), connection=Mock(spec=Client), page_size=10
                     )
                     self.assertFalse(state.reading)
                     self.assertEqual(state.scroll, 0)
@@ -161,7 +166,9 @@ class ResumeTests(IsolatedAsyncioTestCase):
                     self.assertIn("unavailable", state.message)
                 else:
                     with self.assertRaisesRegex(OSError, "offline"):
-                        await resume.restore(_saved(18), connection=Mock(spec=Client))
+                        await resume.restore(
+                            _saved(18), connection=Mock(spec=Client), page_size=10
+                        )
 
     async def test_nested_folder_path_matches_ids_after_title_changes(self) -> None:
         old_category = Category(id=1, title="Old")
@@ -180,18 +187,22 @@ class ResumeTests(IsolatedAsyncioTestCase):
         )
 
         async def fetch(
-            node: Folder, *, connection: Client
-        ) -> AsyncIterator[tuple[Item, ...]]:
-            match node.source:
+            view: View, *, connection: Client, page_size: int
+        ) -> tuple[Item, ...]:
+            match view.folder.source:
                 case "categories":
-                    yield (catalog.folder(category),)
+                    return (catalog.folder(category),)
                 case Category():
-                    yield (catalog.folder(feed),)
+                    return (catalog.folder(feed),)
                 case Feed():
-                    yield (entry(4),)
+                    return (entry(4),)
+                case _:
+                    assert False, view.folder
 
         with patch.object(paging, "fetch", new=fetch):
-            state, _ = await resume.restore(saved, connection=Mock(spec=Client))
+            state = await resume.restore(
+                saved, connection=Mock(spec=Client), page_size=10
+            )
         self.assertEqual(len(state.stack), 4)
         self.assertEqual(state.stack[-1].folder.title, "Walks")
         self.assertEqual(selected(state.stack[-1]), entry(4))
@@ -203,7 +214,8 @@ class ResumeTests(IsolatedAsyncioTestCase):
             scroll=0,
         )
         with patch.object(paging, "fetch") as fetch:
-            state, pages = await resume.restore(saved, connection=Mock(spec=Client))
+            state = await resume.restore(
+                saved, connection=Mock(spec=Client), page_size=10
+            )
         fetch.assert_not_called()
         self.assertEqual(selected(state.stack[-1]), catalog.folder("history"))
-        self.assertEqual(pages, {})

@@ -29,6 +29,28 @@ async def entry(client: Client, *, entry_id: int) -> Entry:
     return Entry.parse(await request(client, resource=f"/v1/entries/{entry_id}"))
 
 
+async def entry_page(
+    client: Client,
+    *,
+    resource: str,
+    statuses: tuple[Status, ...],
+    limit: int | None = None,
+    before_entry_id: int | None = None,
+) -> tuple[Entry, ...]:
+    query = [("direction", "desc"), ("order", "id")]
+    query.extend(("status", status) for status in statuses)
+    if limit is not None:
+        query.append(("limit", str(limit)))
+
+    if before_entry_id is not None:
+        query.append(("before_entry_id", str(before_entry_id)))
+    match await request(client, resource=resource + "?" + urlencode(query)):
+        case {"entries": list(items)}:
+            return tuple(map(Entry.parse, items))
+        case value:
+            assert False, value
+
+
 async def entries(
     client: Client,
     *,
@@ -36,23 +58,16 @@ async def entries(
     statuses: tuple[Status, ...],
     limit: int | None = None,
 ) -> AsyncIterator[tuple[Entry, ...]]:
-    query = [("direction", "desc"), ("order", "id")]
-    query.extend(("status", status) for status in statuses)
-    if limit is not None:
-        query.append(("limit", str(limit)))
-
-    first_page = resource + "?" + urlencode(query)
-    page_url = first_page
-    while True:
-        match await request(client, resource=page_url):
-            case {"entries": []}:
-                return
-            case {"entries": list(items)}:
-                page = tuple(map(Entry.parse, items))
-                page_url = f"{first_page}&before_entry_id={page[-1].id}"
-                yield page
-            case value:
-                assert False, value
+    before = None
+    while page := await entry_page(
+        client,
+        resource=resource,
+        statuses=statuses,
+        limit=limit,
+        before_entry_id=before,
+    ):
+        yield page
+        before = page[-1].id
 
 
 async def update_entries(

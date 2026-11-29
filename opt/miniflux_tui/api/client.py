@@ -66,6 +66,15 @@ def connect(
         )
 
 
+def _receive(client: Client, *, req: Request) -> object:
+    try:
+        with client.opener.open(req, timeout=client.timeout) as rsp:
+            return loads(payload) if (payload := rsp.read()) else None
+    except HTTPError as error:
+        error.close()
+        raise
+
+
 async def request(
     client: Client,
     *,
@@ -80,17 +89,9 @@ async def request(
         data=None if body is None else dumps(body, ensure_ascii=False).encode(),
     )
 
-    def receive() -> object:
-        try:
-            with client.opener.open(req, timeout=client.timeout) as rsp:
-                return loads(payload) if (payload := rsp.read()) else None
-        except HTTPError as error:
-            error.close()
-            raise
-
     for attempt in range(retries + 1):
         try:
-            return await to_thread(receive)
+            return await to_thread(_receive, client, req=req)
         except (URLError, TimeoutError, ConnectionError) as error:
             if (
                 method != HTTPMethod.GET

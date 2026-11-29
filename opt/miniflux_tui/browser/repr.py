@@ -43,20 +43,23 @@ def _article_rows(
     return (*map(tuple, islice(lines, 2)), (), rule, (), *body)
 
 
+def _fit_view(view: View, *, height: int, margin: int) -> View:
+    first = view.cursor - height + margin + 1
+    last = min(view.cursor - margin, len(view.items) - (0 if view.more else height))
+    return replace(view, offset=max(0, min(max(view.offset, first), last)))
+
+
 def _fit(
     state: State, *, height: int, scrolloff: int, article_height: int | None = None
 ) -> State:
     margin = min(max(0, scrolloff), (height - 1) // 2)
 
-    def fit_view(view: View) -> View:
-        first = view.cursor - height + margin + 1
-        last = min(view.cursor - margin, len(view.items) - (0 if view.more else height))
-        return replace(view, offset=max(0, min(max(view.offset, first), last)))
-
     scroll_end = max(0, (article_height or 0) - height)
     return replace(
         state,
-        stack=tuple(map(fit_view, state.stack)),
+        stack=tuple(
+            _fit_view(view, height=height, margin=margin) for view in state.stack
+        ),
         scroll_end=scroll_end,
         scroll=(
             state.scroll
@@ -110,12 +113,12 @@ def _listings(state: State, *, height: int) -> Iterator[Iterable[Row]]:
 
 
 def measure(
-    height: int,
+    size: tuple[int, int],
     *,
-    width: int,
     state: State,
     **display: Unpack[DisplayOptions],
 ) -> tuple[Rectangle, ...]:
+    height, width = size
     column_ratios = display["column_ratios"]
     ratios: tuple[int, ...]
     match state.reading, len(state.stack):
@@ -146,6 +149,11 @@ def measure(
     return rectangles
 
 
+def page_size(rectangles: tuple[Rectangle, ...]) -> tuple[int, int]:
+    *_, (height, width, _, _), _ = rectangles
+    return max(1, height), max(1, width - 1)
+
+
 def render(
     screen: window,
     *,
@@ -154,8 +162,7 @@ def render(
     **display: Unpack[DisplayOptions],
 ) -> tuple[State, int]:
     if rectangles is None:
-        height, width = screen.getmaxyx()
-        rectangles = measure(height, width=width, state=state, **display)
+        rectangles = measure(screen.getmaxyx(), state=state, **display)
     view = state.stack[-1]
     item = selected(view)
     breadcrumb = " / ".join(view.folder.title for view in state.stack)
@@ -166,8 +173,7 @@ def render(
             (f" | {state.message}" if state.message else "", NORMAL),
         ),
     )
-    *_, (rows, span, _, _), _ = rectangles
-    rows, span = max(1, rows), max(1, span - 1)
+    rows, span = page_size(rectangles)
     article_rows = (
         _article_rows(
             item.content,

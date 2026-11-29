@@ -74,16 +74,17 @@ def item_key(item: Item | None) -> str:
             return ""
 
 
-def capture(state: State) -> Bookmark:
-    def location(view: View) -> Location:
-        return Location(
-            target=item_key(selected(view)),
-            cursor=view.cursor,
-            offset=view.offset,
-        )
+def _location(view: View) -> Location:
+    return Location(
+        target=item_key(selected(view)),
+        cursor=view.cursor,
+        offset=view.offset,
+    )
 
+
+def capture(state: State) -> Bookmark:
     return Bookmark(
-        locations=tuple(map(location, state.stack)),
+        locations=tuple(map(_location, state.stack)),
         reading=state.reading,
         scroll=state.scroll,
     )

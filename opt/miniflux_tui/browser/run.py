@@ -23,7 +23,7 @@ from ..api.client import Client, connect
 from ..ranger.events import Event, Key, Resize, events
 from . import bookmark, catalog, nav, paging, resume, spinner
 from .keymap import BINDINGS, Action, resolve
-from .repr import DisplayOptions, measure, render
+from .repr import DisplayOptions, measure, page_size, render
 from .state import (
     State,
     View,
@@ -45,7 +45,8 @@ async def _interact(
 ) -> None:
     paint = partial(render, screen, **display)
     state = initialize(catalog.root())
-    pages: paging.Pages = {}
+    size = screen.getmaxyx()
+
     last_saved: bookmark.Bookmark | None = None
     resume_failed = False
     if bookmark_file is not None:
@@ -53,7 +54,16 @@ async def _interact(
             last_saved = bookmark.read(bookmark_file)
             if last_saved is not None:
                 paint(state=replace(state, message="↩ …"))
-                state, pages = await resume.restore(last_saved, connection=connection)
+                rows, _ = page_size(
+                    measure(
+                        size,
+                        state=replace(state, reading=last_saved.reading),
+                        **display,
+                    )
+                )
+                state = await resume.restore(
+                    last_saved, connection=connection, page_size=rows
+                )
         except _ERRORS as error:
             state = replace(state, message=f"⚠ ↩ {error}")
             resume_failed = True
@@ -77,13 +87,17 @@ async def _interact(
     writes: dict[int, Task[bool]] = {}
     loading: dict[object, Task[None]] = {}
 
-    async def load(view: View) -> None:
+    async def load(view: View, *, page_size: int) -> None:
         nonlocal state
         try:
             async with lock:
-                items = await paging.read_page(view, pages=pages, connection=connection)
+                items = await paging.fetch(
+                    view, page_size=page_size, connection=connection
+                )
                 state = apply_entry_statuses(state, items=items, pending=writes.keys())
-                state = paging.append_page(state, items=items, token=view.token)
+                state = paging.append_page(
+                    state, items=items, token=view.token, page_size=page_size
+                )
         except _ERRORS as error:
             state = paging.fail_load(
                 state,
@@ -127,7 +141,7 @@ async def _interact(
         finally:
             queue.put_nowait(None)
 
-    rows = 1
+    rows, _ = page_size(measure(size, state=state, **display))
     action = Action.IGNORE
     repaint: TimerHandle | None = None
     loop = get_running_loop()
@@ -135,13 +149,9 @@ async def _interact(
     async with TaskGroup() as tg, aclosing(events(screen, queue=queue)) as updates:
         try:
             async for event in updates:
-                rectangles = None
                 match event:
                     case Resize(height=height, width=width):
-                        rectangles = measure(
-                            height, width=width, state=state, **display
-                        )
-                        rows = max(1, rectangles[-2][0])
+                        size = height, width
                     case Key(code=code):
                         action = resolve(code, prefix=action is Action.PREFIX)
                         match action:
@@ -172,6 +182,8 @@ async def _interact(
                             )
 
                 state = refresh_preview(state)
+                rectangles = measure(size, state=state, **display)
+                rows, _ = page_size(rectangles)
                 visible = {
                     view.token: view
                     for view in (state.stack[-1], state.preview)
@@ -180,7 +192,6 @@ async def _interact(
                 hidden = loading.keys() - visible.keys()
                 for token in hidden:
                     loading.pop(token).cancel()
-                    pages.pop(token, None)
                 if hidden:
                     state = paging.cancel_loads(state, tokens=hidden)
                 for view in visible.values():
@@ -188,7 +199,7 @@ async def _interact(
                         not state.reading or view is state.stack[-1]
                     ) and paging.next_page(view, page_size=rows):
                         state = paging.start_load(state, view=view)
-                        loading[view.token] = tg.create_task(load(view))
+                        loading[view.token] = tg.create_task(load(view, page_size=rows))
                 state, rows = paint(state=state, rectangles=rectangles)
                 checkpoint()
                 if repaint is not None:

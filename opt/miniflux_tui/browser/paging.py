@@ -1,29 +1,23 @@
-from collections.abc import AsyncIterator, Set
+from collections.abc import Set
 from dataclasses import replace
 
 from ..api import endpoints
 from ..api.client import Client
-from ..api.data import Category, Feed, Status
+from ..api.data import Category, Entry, Feed, Status
 from .catalog import Folder, Item, folder
 from .state import State, View, set_view
 
-BATCH_SIZE = 10
 
-type Pages = dict[object, AsyncIterator[tuple[Item, ...]]]
-
-
-async def fetch(node: Folder, *, connection: Client) -> AsyncIterator[tuple[Item, ...]]:
+async def fetch(view: View, *, connection: Client, page_size: int) -> tuple[Item, ...]:
     resource = "/v1/entries"
     statuses: tuple[Status, ...] = ("unread",)
-    match node.source:
+    match view.folder.source:
         case "categories":
-            yield tuple(map(folder, await endpoints.categories(connection)))
-            return
+            return tuple(map(folder, await endpoints.categories(connection)))
         case Category(id=category_id):
-            yield tuple(
+            return tuple(
                 map(folder, await endpoints.feeds(connection, category_id=category_id))
             )
-            return
         case Feed(id=feed_id):
             resource = f"/v1/feeds/{feed_id}/entries"
         case "all":
@@ -31,11 +25,15 @@ async def fetch(node: Folder, *, connection: Client) -> AsyncIterator[tuple[Item
         case "history":
             statuses = ("read",)
         case None:
-            assert False, node
-    async for items in endpoints.entries(
-        connection, resource=resource, statuses=statuses, limit=BATCH_SIZE
-    ):
-        yield items
+            assert False, view.folder
+    last = view.items[-1] if view.items else None
+    return await endpoints.entry_page(
+        connection,
+        resource=resource,
+        statuses=statuses,
+        limit=page_size,
+        before_entry_id=last.id if isinstance(last, Entry) else None,
+    )
 
 
 def next_page(view: View, *, page_size: int) -> bool:
@@ -43,16 +41,8 @@ def next_page(view: View, *, page_size: int) -> bool:
         view.folder.source is not None
         and view.more
         and not view.loading
-        and view.cursor + 2 * page_size > len(view.items)
+        and view.cursor + page_size > len(view.items)
     )
-
-
-async def read_page(
-    view: View, *, pages: Pages, connection: Client
-) -> tuple[Item, ...]:
-    if view.token not in pages:
-        pages[view.token] = fetch(view.folder, connection=connection)
-    return await anext(pages[view.token], ())
 
 
 def cancel_loads(state: State, *, tokens: Set[object]) -> State:
@@ -86,16 +76,21 @@ def fail_load(state: State, *, token: object, message: str) -> State:
     return replace(state, message=message)
 
 
-def append_page(state: State, *, items: tuple[Item, ...], token: object) -> State:
+def append_page(
+    state: State, *, items: tuple[Item, ...], token: object, page_size: int
+) -> State:
     view = _view(state, token=token)
     if view is None:
         return state
-    return replace(set_view(state, view=extend_view(view, items=items)), message="")
+    return replace(
+        set_view(state, view=extend_view(view, items=items, page_size=page_size)),
+        message="",
+    )
 
 
-def extend_view(view: View, *, items: tuple[Item, ...]) -> View:
+def extend_view(view: View, *, items: tuple[Item, ...], page_size: int) -> View:
     entries = (*view.items, *items)
-    more = len(items) == BATCH_SIZE
+    more = len(items) == page_size and isinstance(items[-1], Entry)
     return replace(
         view,
         items=entries,

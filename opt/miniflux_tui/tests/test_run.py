@@ -4,7 +4,7 @@ from collections.abc import AsyncIterator
 from curses import window
 from dataclasses import replace
 from unittest import IsolatedAsyncioTestCase
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import ANY, AsyncMock, Mock, patch
 
 from ..api import endpoints
 from ..api.client import Client
@@ -15,12 +15,18 @@ from ..browser import run, spinner
 from ..browser.catalog import Folder
 from ..browser.state import State, initialize
 from ..ranger.events import Event, Key, Resize
-from .fixtures import DISPLAY, entry, key_events, record_frames
+from .fixtures import (
+    DISPLAY,
+    entry,
+    key_events,
+    record_frames,
+)
+from .fixtures import screen as terminal_screen
 
 
 class RunTests(IsolatedAsyncioTestCase):
     async def test_custom_layout_reaches_renderer(self) -> None:
-        screen = Mock(spec=window)
+        screen = terminal_screen()
         state = State()
         with (
             patch.object(run, "initialize", return_value=state),
@@ -38,7 +44,7 @@ class RunTests(IsolatedAsyncioTestCase):
         render.assert_called_once_with(
             screen,
             state=state,
-            rectangles=None,
+            rectangles=ANY,
             reading_width=65,
             reading_padding=3,
             scrolloff=3,
@@ -64,7 +70,7 @@ class RunTests(IsolatedAsyncioTestCase):
             patch.object(display, "draw") as draw,
         ):
             await run._interact(
-                Mock(spec=window),
+                terminal_screen(),
                 connection=Mock(spec=Client),
                 **options,
             )
@@ -85,13 +91,13 @@ class RunTests(IsolatedAsyncioTestCase):
 
                 async def entries(
                     connection: Client, **kwargs: object
-                ) -> AsyncIterator[tuple[Entry, ...]]:
+                ) -> tuple[Entry, ...]:
                     nonlocal requests
                     requests += 1
                     await release.wait()
                     if failure:
                         raise OSError("offline")
-                    yield (entry(1),)
+                    return (entry(1),)
 
                 async def events(
                     screen: window, *, queue: Queue[Event]
@@ -120,11 +126,11 @@ class RunTests(IsolatedAsyncioTestCase):
                     record_frames() as frames,
                     patch.object(spinner, "INTERVAL", 0.001),
                     patch.object(run, "events", new=events),
-                    patch.object(endpoints, "entries", new=entries),
+                    patch.object(endpoints, "entry_page", new=entries),
                 ):
                     await wait_for(
                         run._interact(
-                            Mock(spec=window),
+                            terminal_screen(),
                             connection=Mock(spec=Client),
                             **DISPLAY,
                         ),
@@ -133,10 +139,8 @@ class RunTests(IsolatedAsyncioTestCase):
                 self.assertEqual(requests, 1)
 
     async def test_open_article_saves_and_rolls_back_failed_write(self) -> None:
-        async def entries(
-            connection: Client, **kwargs: object
-        ) -> AsyncIterator[tuple[Entry, ...]]:
-            yield (entry(1),)
+        async def entries(connection: Client, **kwargs: object) -> tuple[Entry, ...]:
+            return (entry(1),)
 
         connection: Client = Mock(spec=Client)
         for failure in (None, OSError("offline")):
@@ -145,12 +149,12 @@ class RunTests(IsolatedAsyncioTestCase):
                 with (
                     record_frames() as frames,
                     key_events(None, None, "ll", None, "qq"),
-                    patch.object(endpoints, "entries", new=entries),
+                    patch.object(endpoints, "entry_page", new=entries),
                     patch.object(endpoints, "update_entries", new=save),
                 ):
                     await wait_for(
                         run._interact(
-                            Mock(spec=window),
+                            terminal_screen(),
                             connection=connection,
                             **DISPLAY,
                         ),

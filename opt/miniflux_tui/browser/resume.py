@@ -18,7 +18,7 @@ from .state import (
 
 
 async def _locate(
-    view: View, *, location: Location, connection: Client, pages: paging.Pages
+    view: View, *, location: Location, connection: Client, page_size: int
 ) -> tuple[View, bool]:
     target = location.target
     entry_id = (
@@ -40,8 +40,8 @@ async def _locate(
             case [*_, Entry(id=last)], int(identifier) if last < identifier:
                 break
         start = len(view.items)
-        batch = await paging.read_page(view, pages=pages, connection=connection)
-        view = paging.extend_view(view, items=batch)
+        batch = await paging.fetch(view, page_size=page_size, connection=connection)
+        view = paging.extend_view(view, items=batch, page_size=page_size)
 
     if cursor is None and entry_id is not None:
         try:
@@ -62,13 +62,15 @@ async def _locate(
     return replace(view, cursor=cursor, offset=location.offset), found
 
 
-async def restore(saved: Bookmark, *, connection: Client) -> tuple[State, paging.Pages]:
+async def restore(saved: Bookmark, *, connection: Client, page_size: int) -> State:
     state = initialize(catalog.root())
-    pages: paging.Pages = {}
     found = False
     for location in saved.locations:
         view, found = await _locate(
-            state.stack[-1], location=location, connection=connection, pages=pages
+            state.stack[-1],
+            location=location,
+            connection=connection,
+            page_size=page_size,
         )
         state = replace(state, stack=(*state.stack[:-1], view))
         state = apply_entry_statuses(state, items=view.items)
@@ -82,14 +84,11 @@ async def restore(saved: Bookmark, *, connection: Client) -> tuple[State, paging
             child = preview_view(state, folder=item)
             state = replace(state, stack=(*state.stack, child))
 
-    return (
-        replace(
-            state,
-            reading=found
-            and saved.reading
-            and isinstance(selected(state.stack[-1]), Entry),
-            scroll=saved.scroll if found else 0,
-            message="" if found else "↩ Saved item unavailable",
-        ),
-        pages,
+    return replace(
+        state,
+        reading=found
+        and saved.reading
+        and isinstance(selected(state.stack[-1]), Entry),
+        scroll=saved.scroll if found else 0,
+        message="" if found else "↩ Saved item unavailable",
     )

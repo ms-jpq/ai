@@ -5,7 +5,7 @@ from unittest import TestCase
 from ..browser.catalog import Folder
 from ..browser.keymap import Action, resolve
 from ..browser.nav import update
-from ..browser.paging import BATCH_SIZE, append_page, fail_load
+from ..browser.paging import append_page, fail_load
 from ..browser.state import (
     State,
     View,
@@ -172,7 +172,9 @@ class StateTests(TestCase):
         for preview in (None, view):
             with self.subTest(preview=preview):
                 state = State(stack=(view,), preview=preview)
-                result = append_page(state, items=(entry(1),), token=view.token)
+                result = append_page(
+                    state, items=(entry(1),), token=view.token, page_size=10
+                )
                 self.assertIs(result.preview, result.stack[-1] if preview else None)
                 self.assertFalse(result.stack[-1].loading)
                 self.assertEqual(result.stack[-1].items, (entry(1),))
@@ -182,7 +184,8 @@ class StateTests(TestCase):
                 self.assertFalse(failed.stack[-1].loading)
                 self.assertEqual(failed.message, "offline")
                 self.assertEqual(
-                    append_page(state, items=(entry(1),), token=object()), state
+                    append_page(state, items=(entry(1),), token=object(), page_size=10),
+                    state,
                 )
                 self.assertEqual(
                     fail_load(state, token=object(), message="offline"),
@@ -215,8 +218,8 @@ class StateTests(TestCase):
         folder = Folder(title="Dogs", children=None)
         state = refresh_preview(initialize(Folder(title="~", children=(folder,))))
         preview = preview_view(state, folder=folder)
-        items = tuple(entry(i) for i in range(BATCH_SIZE))
-        state = append_page(state, items=items, token=preview.token)
+        items = tuple(entry(i) for i in range(10))
+        state = append_page(state, items=items, token=preview.token, page_size=10)
         state = update(state, action=Action.OPEN)
         self.assertEqual(state.stack[-1].items, items)
         self.assertIs(state.stack[-1].token, preview.token)
@@ -224,6 +227,6 @@ class StateTests(TestCase):
         state = replace(
             state, stack=(*state.stack[:-1], replace(state.stack[-1], cursor=99))
         )
-        state = append_page(state, items=(), token=preview.token)
+        state = append_page(state, items=(), token=preview.token, page_size=10)
         self.assertFalse(state.stack[-1].more)
-        self.assertEqual(state.stack[-1].cursor, BATCH_SIZE - 1)
+        self.assertEqual(state.stack[-1].cursor, len(items) - 1)

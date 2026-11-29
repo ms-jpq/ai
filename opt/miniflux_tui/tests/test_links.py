@@ -1,5 +1,4 @@
 from asyncio import wait_for
-from curses import window
 from dataclasses import replace
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import Mock, patch
@@ -9,7 +8,7 @@ from ..api.data import Category, Entry, Feed
 from ..browser import run
 from ..browser.catalog import Folder, Source
 from ..browser.state import State, View
-from .fixtures import DISPLAY, key_events, record_frames
+from .fixtures import DISPLAY, key_events, record_frames, screen
 
 
 class LinkKeysTests(IsolatedAsyncioTestCase):
@@ -86,7 +85,7 @@ class LinkKeysTests(IsolatedAsyncioTestCase):
                 ):
                     await wait_for(
                         run._interact(
-                            Mock(spec=window),
+                            screen(),
                             connection=connection,
                             **DISPLAY,
                         ),
@@ -106,7 +105,7 @@ class LinkKeysTests(IsolatedAsyncioTestCase):
             patch.object(run, "open_new_tab") as browser,
         ):
             await run._interact(
-                Mock(spec=window),
+                screen(),
                 connection=Mock(spec=Client),
                 **DISPLAY,
             )
@@ -135,7 +134,7 @@ class LinkKeysTests(IsolatedAsyncioTestCase):
                     patch.object(run, "open_new_tab", return_value=True) as browser,
                 ):
                     await run._interact(
-                        Mock(spec=window),
+                        screen(),
                         connection=Mock(
                             spec=Client, url="https://reader.invalid/miniflux/"
                         ),

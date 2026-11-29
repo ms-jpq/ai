@@ -44,29 +44,26 @@ def _line_glyph(char: str) -> int:
             assert False, char
 
 
-def _line_output(text: str) -> str:
-    def runs() -> Iterator[str]:
-        for char, group in groupby(text):
-            count = sum(1 for _ in group)
-            if char in "-|":
-                glyph = _line_glyph(char)
-                mapped = chr(glyph & A_CHARTEXT) * count
-                if not glyph & A_ALTCHARSET:
-                    yield mapped
-                    continue
-                enter, leave = tigetstr("smacs"), tigetstr("rmacs")
-                if (
-                    enter
-                    and leave
-                    and enter.isascii()
-                    and leave.isascii()
-                    and mapped.isascii()
-                ):
-                    yield enter.decode("ascii") + mapped + leave.decode("ascii")
-                    continue
-            yield char * count
-
-    return "".join(runs())
+def _line_runs(text: str) -> Iterator[str]:
+    for char, group in groupby(text):
+        count = sum(1 for _ in group)
+        if char in "-|":
+            glyph = _line_glyph(char)
+            mapped = chr(glyph & A_CHARTEXT) * count
+            if not glyph & A_ALTCHARSET:
+                yield mapped
+                continue
+            enter, leave = tigetstr("smacs"), tigetstr("rmacs")
+            if (
+                enter
+                and leave
+                and enter.isascii()
+                and leave.isascii()
+                and mapped.isascii()
+            ):
+                yield enter.decode("ascii") + mapped + leave.decode("ascii")
+                continue
+        yield char * count
 
 
 def visible_char(char: str) -> str:
@@ -132,7 +129,7 @@ def _span_output(span: Span) -> str:
         case "", _:
             return ""
         case text, style if style == LINE_ART:
-            return _line_output(text)
+            return "".join(_line_runs(text))
         case text, Style(style, url) if url:
             text = f"\x1b]8;;{url}\x1b\\{text}\x1b]8;;\x1b\\"
         case text, Style(style):
@@ -146,21 +143,17 @@ def _span_output(span: Span) -> str:
     return f"\x1b[{codes}m{text}\x1b[0m" if codes else text
 
 
-def _ansi_output(rectangle: Rectangle, *, lines: Iterable[Row]) -> str:
+def _ansi_chunks(rectangle: Rectangle, *, lines: Iterable[Row]) -> Iterator[str]:
     height, width, y, x = rectangle
     if width <= 1 or height <= 0:
-        return ""
-
-    def cont() -> Iterator[str]:
-        rows = iter(lines)
-        yield "\x1b7\x1b[0m"
-        for row in range(height):
-            yield f"\x1b[{y + row + 1};{x + 1}H"
-            yield from map(_span_output, next(rows, ()))
-            yield "\x1b[K"
-        yield "\x1b8"
-
-    return "".join(cont())
+        return
+    rows = iter(lines)
+    yield "\x1b7\x1b[0m"
+    for row in range(height):
+        yield f"\x1b[{y + row + 1};{x + 1}H"
+        yield from map(_span_output, next(rows, ()))
+        yield "\x1b[K"
+    yield "\x1b8"
 
 
 def draw(
@@ -179,7 +172,7 @@ def draw(
     output = ""
     for index, (rectangle, lines) in enumerate(zip(rectangles, contents, strict=True)):
         if ansi_last_column and index == len(rectangles) - 2:
-            output = _ansi_output(rectangle, lines=lines)
+            output = "".join(_ansi_chunks(rectangle, lines=lines))
         else:
             _drawbox(screen, rectangle=rectangle, lines=lines)
     height, width, y, x = rectangles[-1]

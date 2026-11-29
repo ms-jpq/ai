@@ -3,7 +3,7 @@ from collections.abc import AsyncIterator, Iterator
 from contextlib import contextmanager
 from curses import window
 from typing import Unpack
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from ..api.data import Entry
 from ..browser import run
@@ -17,6 +17,12 @@ DISPLAY: DisplayOptions = {
     "scrolloff": 3,
     "column_ratios": (1, 3, 5),
 }
+
+
+def screen() -> Mock:
+    terminal = Mock(spec=window)
+    terminal.getmaxyx.return_value = (12, 80)
+    return terminal
 
 
 def entry(identifier: int) -> Entry:
