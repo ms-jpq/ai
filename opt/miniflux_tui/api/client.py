@@ -50,9 +50,7 @@ class Client:
 
 
 @contextmanager
-def connect(
-    url: str, *, timeout: float = 10, retry_base_delay: float = 0.25
-) -> Iterator[Client]:
+def connect(url: str, *, timeout: float, retry_base_delay: float) -> Iterator[Client]:
     with closing(build_opener(_netrc_auth())) as opener:
         opener.addheaders += [
             ("Accept", "application/json"),

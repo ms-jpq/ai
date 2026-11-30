@@ -1,3 +1,5 @@
+from asyncio import Event, Task, TaskGroup
+from functools import partial
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -6,11 +8,39 @@ from ..api.client import Client
 from ..api.data import Category, Feed, Status
 from ..browser import catalog, paging
 from ..browser.catalog import Source
-from ..browser.state import View
+from ..browser.state import State, View
 from .fixtures import entry
 
 
 class FetchTests(IsolatedAsyncioTestCase):
+    async def test_hidden_load_is_canceled_and_can_restart_on_return(self) -> None:
+        view = View(catalog.folder("all"), items=(), more=True)
+        visible = State(stack=(view,))
+        loading: dict[object, Task[None]] = {}
+        release = Event()
+
+        async def load(view: View) -> None:
+            await release.wait()
+
+        async with TaskGroup() as group:
+            schedule = partial(
+                paging.schedule,
+                rows=10,
+                loading=loading,
+                load=load,
+                spawn=group.create_task,
+            )
+            schedule(visible)
+            first = loading[view.token]
+            schedule(visible)
+            self.assertIs(loading[view.token], first)
+            schedule(State())
+            self.assertFalse(loading)
+            schedule(visible)
+            self.assertIsNot(loading[view.token], first)
+            release.set()
+        self.assertTrue(first.cancelled())
+
     async def test_catalog_and_folder_routes(self) -> None:
         connection: Client = Mock(spec=Client)
         self.assertEqual(

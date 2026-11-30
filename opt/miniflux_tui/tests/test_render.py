@@ -230,22 +230,23 @@ class RenderTests(TestCase):
             folder=Folder(title="Dogs", children=None),
             items=(),
             more=True,
-            loading=True,
         )
         rows = tuple(
             display._listing(
                 view,
                 read=frozenset(),
                 height=1,
+                placeholders=True,
                 loading=True,
                 selected_style=tui.Style(A_BOLD | A_REVERSE),
+                marked=range(0),
             )
         )
         self.assertEqual(tuple(rows[0])[0][1], tui.Style(A_DIM))
 
     def test_loading_styles_match_in_current_and_preview_columns(self) -> None:
         folder = Folder(title="Dogs", children=None)
-        view = View(folder=folder, items=(), more=True, loading=True)
+        view = View(folder=folder, items=(), more=True)
         parent = View(folder=Folder(title="~", children=(folder,)), items=(folder,))
         state = State(stack=(parent, view), anchor=0, message="")
         screen = Mock()
@@ -259,6 +260,7 @@ class RenderTests(TestCase):
             render(
                 screen,
                 state=state,
+                loading=frozenset({view.token}),
                 reading_width=80,
                 reading_padding=6,
                 scrolloff=3,
@@ -276,7 +278,7 @@ class RenderTests(TestCase):
     def test_loading_frames_cycle_and_idle_placeholder_stays_still(self) -> None:
         folder = Folder(title="Dogs", children=None)
         for loading in (False, True):
-            view = View(folder=folder, items=(), more=True, loading=loading)
+            view = View(folder=folder, items=(), more=True)
             frames = []
             for tick in range(5):
                 with patch.object(
@@ -285,7 +287,13 @@ class RenderTests(TestCase):
                     return_value=(tick + 0.5) * spinner.INTERVAL,
                 ):
                     rows = display._listing(
-                        view, read=frozenset(), height=1, loading=True
+                        view,
+                        read=frozenset(),
+                        height=1,
+                        placeholders=True,
+                        loading=loading,
+                        selected_style=None,
+                        marked=range(0),
                     )
                     frames.append("".join(text for row in rows for text, _ in row))
             self.assertEqual(

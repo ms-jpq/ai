@@ -1,3 +1,4 @@
+from functools import partial
 from http import HTTPMethod
 from http.client import HTTPMessage
 from io import BytesIO
@@ -15,10 +16,10 @@ from ..api.data import Entry
 class ApiTests(IsolatedAsyncioTestCase):
     async def test_catalog_endpoints_require_arrays_of_valid_records(self) -> None:
         invalid: tuple[object, ...] = ({}, [{}])
-        for fetch in (endpoints.categories, endpoints.feeds):
+        for fetch in (endpoints.categories, partial(endpoints.feeds, category_id=None)):
             for payload in invalid:
                 with (
-                    self.subTest(endpoint=fetch.__name__, payload=payload),
+                    self.subTest(endpoint=fetch, payload=payload),
                     patch.object(
                         endpoints, "request", new=AsyncMock(return_value=payload)
                     ),
@@ -145,7 +146,10 @@ class ApiTests(IsolatedAsyncioTestCase):
                 ) as fetch,
             ):
                 first = anext(
-                    endpoints.entries(Mock(), resource="/v1/entries", statuses=()), None
+                    endpoints.entries(
+                        Mock(), resource="/v1/entries", statuses=(), limit=None
+                    ),
+                    None,
                 )
                 if error is None:
                     self.assertIsNone(await first)

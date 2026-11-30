@@ -9,7 +9,6 @@ from asyncio import (
 from collections.abc import AsyncIterator, Callable, Coroutine, Set
 from contextlib import aclosing, suppress
 from curses import window
-from dataclasses import replace
 from functools import partial
 from http.client import HTTPException
 from pathlib import Path
@@ -26,10 +25,8 @@ from .repr import DisplayOptions, measure, page_size, render
 from .state import (
     State,
     View,
-    apply_entry_statuses,
     initialize,
     refresh_preview,
-    set_read,
 )
 
 _ERRORS = (AssertionError, OSError, HTTPException, ValueError)
@@ -64,12 +61,12 @@ async def _load(
     try:
         async with lock:
             items = await paging.fetch(view, page_size=page_size, connection=connection)
-            apply(partial(apply_entry_statuses, items=items, pending=pending))
             apply(
                 partial(
                     paging.append_page,
                     items=items,
                     token=view.token,
+                    pending=pending,
                     page_size=page_size,
                 )
             )
@@ -95,9 +92,12 @@ async def _save(
             )
             confirmed = read
     except _ERRORS as error:
-        if writes.get(identifier) is current_task():
-            apply(partial(set_read, statuses={identifier: confirmed}))
-        apply(partial(replace, message=f"⚠ ↑ {error}"))
+        statuses = (
+            {identifier: confirmed}
+            if writes.get(identifier) is current_task()
+            else None
+        )
+        apply(partial(State.update, statuses=statuses, message=f"⚠ ↑ {error}"))
     finally:
         if writes.get(identifier) is current_task():
             del writes[identifier]
@@ -109,7 +109,7 @@ async def _browse(url: str, *, apply: Callable[[_Change], None]) -> None:
         if not await to_thread(open_new_tab, url):
             raise BrowserError()
     except (BrowserError, OSError, ValueError) as error:
-        apply(partial(replace, message=f"⚠ ↗ {error}"))
+        apply(partial(State.update, message=f"⚠ ↗ {error}"))
 
 
 async def _commands(
@@ -141,16 +141,16 @@ async def _restore(
         saved = bookmark.read(file)
         if saved is None:
             return state, None, True
-        render(screen, state=replace(state, message="↩ …"), **display)
+        render(screen, state=state.update(message="↩ …"), **display)
         rectangles = measure(
             screen.getmaxyx(),
-            state=replace(state, reading=saved.reading),
+            state=state.update(reading=saved.reading),
             **display,
         )
         rows, _ = page_size(rectangles)
         state = await bookmark.restore(saved, connection=connection, page_size=rows)
     except _ERRORS as error:
-        return replace(state, message=f"⚠ ↩ {error}"), saved, False
+        return state.update(message=f"⚠ ↩ {error}"), saved, False
     return state, saved, True
 
 
@@ -227,21 +227,23 @@ async def _interact(
                 rectangles = measure(size, state=state, **display)
                 rows, _ = page_size(rectangles)
                 if connection is not None:
-                    state = paging.schedule(
+                    paging.schedule(
                         state,
                         rows=rows,
                         loading=loading,
                         load=partial(load, connection=connection, page_size=rows),
                         spawn=spawn,
                     )
-                state, rows = paint(state=state, rectangles=rectangles)
+                state, _ = paint(
+                    state=state, rectangles=rectangles, loading=frozenset(loading)
+                )
                 if can_save and bookmark_file is not None:
                     try:
                         saved = bookmark.checkpoint(
                             state, file=bookmark_file, previous=saved
                         )
                     except OSError as error:
-                        state = replace(state, message=f"⚠ ↩ {error}")
+                        state = state.update(message=f"⚠ ↩ {error}")
                         bookmark_file = None
         finally:
             if can_save and bookmark_file is not None:
@@ -259,7 +261,7 @@ async def interact(
 ) -> None:
     bookmark_file = None
     try:
-        with connect(url) as connection:
+        with connect(url, timeout=10, retry_base_delay=0.25) as connection:
             bookmark_file = bookmark.path(connection.url)
             await _interact(
                 screen, connection=connection, bookmark_file=bookmark_file, **display

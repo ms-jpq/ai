@@ -29,6 +29,8 @@ class Action(Enum):
     TOP = auto()
     BOTTOM = auto()
     VISUAL = auto()
+    SELECT_TO_TOP = auto()
+    REFRESH = auto()
     CANCEL = auto()
     READ_NEXT = auto()
     MARK_AND_DOWN = auto()
@@ -53,6 +55,8 @@ _KEYS = {
     Action.TOP: (ord("g"),),
     Action.BOTTOM: (ord("G"),),
     Action.VISUAL: (ord("v"),),
+    Action.SELECT_TO_TOP: (ord("V"),),
+    Action.REFRESH: (ord("r"),),
     Action.CANCEL: (ord("\x1b"),),
     Action.READ_NEXT: (ord("n"),),
     Action.MARK_AND_DOWN: (ord("J"),),

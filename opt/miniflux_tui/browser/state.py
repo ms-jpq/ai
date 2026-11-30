@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Set
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
+from types import EllipsisType
 
 from ..api.data import Entry
 from ..ranger.tui import Rectangle
@@ -15,7 +16,6 @@ class View:
     cursor: int = 0
     offset: int = 0
     more: bool = False
-    loading: bool = False
     token: object = field(default_factory=object, repr=False, compare=False)
 
 
@@ -35,6 +35,48 @@ class State:
     article_rectangle: Rectangle | None = None
     anchor: int | None = None
     message: str = "↔ …"
+
+    def update(
+        self,
+        *,
+        stack: tuple[View, ...] | None = None,
+        view: View | None = None,
+        preview: View | None | EllipsisType = ...,
+        read: frozenset[int] | None = None,
+        statuses: Mapping[int, bool] | None = None,
+        reading: bool | None = None,
+        scroll: int | None = None,
+        scroll_end: int | None = None,
+        article_rectangle: Rectangle | None | EllipsisType = ...,
+        anchor: int | None | EllipsisType = ...,
+        message: str | None = None,
+    ) -> State:
+        stack = self.stack if stack is None else stack
+        preview = self.preview if preview is ... else preview
+        if view is not None:
+            stack = tuple(view if item.token is view.token else item for item in stack)
+            if preview is not None and preview.token is view.token:
+                preview = view
+        read = self.read if read is None else read
+        if statuses:
+            read = (read - statuses.keys()) | {
+                identifier for identifier, marked in statuses.items() if marked
+            }
+        return State(
+            stack=stack,
+            preview=preview,
+            read=read,
+            reading=self.reading if reading is None else reading,
+            scroll=self.scroll if scroll is None else scroll,
+            scroll_end=self.scroll_end if scroll_end is None else scroll_end,
+            article_rectangle=(
+                self.article_rectangle
+                if article_rectangle is ...
+                else article_rectangle
+            ),
+            anchor=self.anchor if anchor is ... else anchor,
+            message=self.message if message is None else message,
+        )
 
 
 def selected(view: View) -> Item | None:
@@ -63,46 +105,20 @@ def preview_view(state: State, *, folder: Folder) -> View:
     )
 
 
-def set_view(state: State, *, view: View) -> State:
-    return replace(
-        state,
-        stack=tuple(view if item.token is view.token else item for item in state.stack),
-        preview=(
-            view
-            if state.preview is not None and state.preview.token is view.token
-            else state.preview
-        ),
-    )
-
-
 def initialize(root: Folder) -> State:
     return State(stack=(View(folder=root, items=root.children or ()),), message="")
 
 
-def set_read(state: State, *, statuses: Mapping[int, bool]) -> State:
-    return replace(
-        state,
-        read=(state.read - statuses.keys())
-        | {identifier for identifier, read in statuses.items() if read},
-    )
-
-
-def apply_entry_statuses(
-    state: State, items: Iterable[Item], *, pending: Set[int] = frozenset()
-) -> State:
-    return set_read(
-        state,
-        statuses={
-            item.id: item.status == "read"
-            for item in items
-            if isinstance(item, Entry) and item.id not in pending
-        },
-    )
+def entry_statuses(items: Iterable[Item], *, pending: Set[int]) -> dict[int, bool]:
+    return {
+        item.id: item.status == "read"
+        for item in items
+        if isinstance(item, Entry) and item.id not in pending
+    }
 
 
 def refresh_preview(state: State) -> State:
     item = selected(state.stack[-1])
-    return replace(
-        state,
+    return state.update(
         preview=preview_view(state, folder=item) if isinstance(item, Folder) else None,
     )

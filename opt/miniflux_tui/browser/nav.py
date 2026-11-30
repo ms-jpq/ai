@@ -3,7 +3,7 @@ from dataclasses import replace
 from ..api.data import Category, Entry, Feed
 from .catalog import Folder
 from .keymap import Action
-from .state import State, preview_view, selected, selection, set_view
+from .state import State, View, preview_view, selected, selection
 
 
 def url(state: State, *, action: Action, base_url: str) -> str:
@@ -35,12 +35,12 @@ def url(state: State, *, action: Action, base_url: str) -> str:
 
 def _select_cursor(state: State, *, cursor: int) -> State:
     view = replace(state.stack[-1], cursor=cursor)
-    return replace(state, stack=(*state.stack[:-1], view), scroll=0)
+    return state.update(view=view, scroll=0)
 
 
 def _move(state: State, *, delta: int, page_size: int) -> State:
     if state.reading:
-        return replace(state, scroll=max(0, state.scroll + delta))
+        return state.update(scroll=max(0, state.scroll + delta))
     view = state.stack[-1]
     count = len(view.items) + (page_size if view.more else 0)
     return _select_cursor(state, cursor=max(0, min(count - 1, view.cursor + delta)))
@@ -50,15 +50,28 @@ def update(state: State, *, action: Action, page_size: int = 1) -> State:
     view = state.stack[-1]
     item = selected(view)
     match action:
+        case Action.REFRESH:
+            if view.folder.children is None:
+                view = View(folder=view.folder, items=(), more=True)
+            return state.update(
+                stack=(*state.stack[:-1], view),
+                preview=None,
+                anchor=None,
+                reading=False,
+                scroll=0,
+                message="",
+            )
+        case Action.SELECT_TO_TOP if not state.reading and isinstance(item, Entry):
+            return state.update(anchor=0)
         case Action.CANCEL:
-            return replace(state, anchor=None)
+            return state.update(anchor=None)
         case Action.VISUAL if not state.reading:
             anchor = (
                 view.cursor
                 if state.anchor is None and isinstance(item, Entry)
                 else None
             )
-            return replace(state, anchor=anchor)
+            return state.update(anchor=anchor)
         case Action.TOGGLE_READ if state.anchor is not None:
             marked = selection(state)
             identifiers = {
@@ -66,11 +79,10 @@ def update(state: State, *, action: Action, page_size: int = 1) -> State:
                 for item in view.items[marked.start : marked.stop]
                 if isinstance(item, Entry)
             }
-            return replace(state, read=state.read ^ identifiers, anchor=None)
+            return state.update(read=state.read ^ identifiers, anchor=None)
         case Action.BACK:
             ascend = not state.reading and len(state.stack) > 1
-            return replace(
-                state,
+            return state.update(
                 preview=view if ascend else state.preview,
                 reading=False,
                 anchor=None,
@@ -78,19 +90,17 @@ def update(state: State, *, action: Action, page_size: int = 1) -> State:
                 stack=state.stack[:-1] if ascend else state.stack,
             )
         case Action.QUIT | Action.TOGGLE_READING if state.reading:
-            return replace(state, reading=False)
+            return state.update(reading=False)
         case Action.OPEN | Action.TOGGLE_READING if not state.reading:
             if isinstance(item, Entry):
-                return replace(
-                    state, reading=True, anchor=None, read=state.read | {item.id}
+                return state.update(
+                    reading=True, anchor=None, read=state.read | {item.id}
                 )
             if isinstance(item, Folder):
                 child = preview_view(state, folder=item)
                 if not child.items and item.children is not None:
                     return state
-                return replace(
-                    state, scroll=0, anchor=None, stack=(*state.stack, child)
-                )
+                return state.update(scroll=0, anchor=None, stack=(*state.stack, child))
         case Action.DOWN:
             return _move(state, delta=1, page_size=page_size)
         case Action.UP:
@@ -105,23 +115,23 @@ def update(state: State, *, action: Action, page_size: int = 1) -> State:
             return _move(state, delta=-max(1, page_size // 4), page_size=page_size)
         case Action.TOP | Action.BOTTOM:
             if state.reading:
-                return replace(
-                    state, scroll=state.scroll_end if action == Action.BOTTOM else 0
+                return state.update(
+                    scroll=state.scroll_end if action == Action.BOTTOM else 0
                 )
             cursor = max(0, len(view.items) - 1) if action == Action.BOTTOM else 0
-            return set_view(state, view=replace(view, cursor=cursor))
+            return state.update(view=replace(view, cursor=cursor))
         case Action.TOGGLE_READ if isinstance(item, Entry):
-            return replace(state, read=state.read ^ {item.id})
+            return state.update(read=state.read ^ {item.id})
         case Action.READ_NEXT if not isinstance(item, Entry):
             return state
         case Action.READ_NEXT | Action.MARK_AND_DOWN | Action.MARK_AND_UP:
             cursor = view.cursor + (-1 if action == Action.MARK_AND_UP else 1)
             if isinstance(item, Entry):
-                state = replace(state, read=state.read | {item.id})
+                state = state.update(read=state.read | {item.id})
             if not 0 <= cursor < len(view.items):
-                return replace(state, message="⊣") if item is not None else state
+                return state.update(message="⊣") if item is not None else state
             dest = view.items[cursor]
             if action == Action.READ_NEXT and state.reading and isinstance(dest, Entry):
-                state = replace(state, read=state.read | {dest.id})
+                state = state.update(read=state.read | {dest.id})
             return _select_cursor(state, cursor=cursor)
     return state

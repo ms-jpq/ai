@@ -142,7 +142,7 @@ def rows(html: str, *, width: int, base_url: str = "") -> tuple[tuple[Span, ...]
     gap = False
     hidden = 0
 
-    def flush(tag: str = "") -> None:
+    def flush(tag: str) -> None:
         nonlocal gap
         pre = any(opened.name == "pre" for opened in stack)
         if parts and (pre or any(text.strip() for text, _ in parts)):
@@ -215,5 +215,5 @@ def rows(html: str, *, width: int, base_url: str = "") -> tuple[tuple[Span, ...]
     with closing(_HTML()) as parser:
         parser.feed(html)
 
-    flush()
+    flush("")
     return tuple(output) if output else tuple(map(tuple, wrap_spans((), width=width)))

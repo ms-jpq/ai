@@ -18,7 +18,7 @@ async def categories(client: Client) -> tuple[Category, ...]:
     return await _records(client, resource="/v1/categories", parse=Category.parse)
 
 
-async def feeds(client: Client, *, category_id: int | None = None) -> tuple[Feed, ...]:
+async def feeds(client: Client, *, category_id: int | None) -> tuple[Feed, ...]:
     resource = (
         "/v1/feeds" if category_id is None else f"/v1/categories/{category_id}/feeds"
     )
@@ -34,8 +34,8 @@ async def entry_page(
     *,
     resource: str,
     statuses: tuple[Status, ...],
-    limit: int | None = None,
-    before_entry_id: int | None = None,
+    limit: int | None,
+    before_entry_id: int | None,
 ) -> tuple[Entry, ...]:
     query = [("direction", "desc"), ("order", "id")]
     query.extend(("status", status) for status in statuses)
@@ -56,7 +56,7 @@ async def entries(
     *,
     resource: str,
     statuses: tuple[Status, ...],
-    limit: int | None = None,
+    limit: int | None,
 ) -> AsyncIterator[tuple[Entry, ...]]:
     before = None
     while page := await entry_page(

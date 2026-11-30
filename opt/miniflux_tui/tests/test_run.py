@@ -25,6 +25,24 @@ from .fixtures import screen as terminal_screen
 
 
 class RunTests(IsolatedAsyncioTestCase):
+    async def test_refresh_reloads_the_open_list_from_the_first_page(self) -> None:
+        pages = AsyncMock(side_effect=[(entry(1),), (entry(3), entry(2))])
+        with (
+            record_frames() as frames,
+            key_events(None, None, "lr", None, "q"),
+            patch.object(endpoints, "entry_page", new=pages),
+        ):
+            await wait_for(
+                run._interact(
+                    terminal_screen(), connection=Mock(spec=Client), **DISPLAY
+                ),
+                timeout=2,
+            )
+        self.assertEqual(frames[-1].stack[-1].items, (entry(3), entry(2)))
+        first, refreshed = pages.await_args_list
+        self.assertEqual(first, refreshed)
+        self.assertIsNone(refreshed.kwargs["before_entry_id"])
+
     async def test_connection_error_repaints_on_resize_and_quits(self) -> None:
         async def updates(*args: object, **kwargs: object) -> AsyncIterator[Event]:
             yield None
@@ -81,6 +99,7 @@ class RunTests(IsolatedAsyncioTestCase):
             screen,
             state=state,
             rectangles=ANY,
+            loading=frozenset(),
             reading_width=65,
             reading_padding=3,
             scrolloff=3,
@@ -149,18 +168,11 @@ class RunTests(IsolatedAsyncioTestCase):
                     for _ in range(4):
                         yield await wait_event(queue, interval=interval())
                     self.assertEqual(len(frames), 4)
-                    self.assertTrue(
-                        all(
-                            frame.preview is not None and frame.preview.loading
-                            for frame in frames
-                        )
-                    )
+                    self.assertEqual(interval(), spinner.INTERVAL)
                     release.set()
                     while True:
                         yield await wait_event(queue, interval=interval())
-                        preview = frames[-1].preview
-                        assert preview is not None
-                        if not preview.loading and queue.empty():
+                        if interval() is None and queue.empty():
                             break
                     self.assertIsNone(interval())
                     yield Key(code=ord("q"))

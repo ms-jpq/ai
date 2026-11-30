@@ -17,7 +17,7 @@ from .catalog import Folder, Item, root
 from .state import (
     State,
     View,
-    apply_entry_statuses,
+    entry_statuses,
     initialize,
     preview_view,
     selected,
@@ -190,8 +190,9 @@ async def restore(saved: Bookmark, *, connection: Client, page_size: int) -> Sta
             connection=connection,
             page_size=page_size,
         )
-        state = replace(state, stack=(*state.stack[:-1], view))
-        state = apply_entry_statuses(state, items=view.items)
+        state = state.update(
+            view=view, statuses=entry_statuses(view.items, pending=frozenset())
+        )
         if not found:
             break
         if len(state.stack) < len(saved.locations):
@@ -200,10 +201,9 @@ async def restore(saved: Bookmark, *, connection: Client, page_size: int) -> Sta
                 found = False
                 break
             child = preview_view(state, folder=item)
-            state = replace(state, stack=(*state.stack, child))
+            state = state.update(stack=(*state.stack, child))
 
-    return replace(
-        state,
+    return state.update(
         reading=found
         and saved.reading
         and isinstance(selected(state.stack[-1]), Entry),

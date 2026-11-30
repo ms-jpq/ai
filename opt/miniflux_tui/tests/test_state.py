@@ -9,7 +9,7 @@ from ..browser.paging import append_page, fail_load
 from ..browser.state import (
     State,
     View,
-    apply_entry_statuses,
+    entry_statuses,
     initialize,
     preview_view,
     refresh_preview,
@@ -20,6 +20,42 @@ from .fixtures import entry
 
 
 class StateTests(TestCase):
+    def test_update_distinguishes_omission_from_clearing(self) -> None:
+        view = View(folder=Folder(title="Dogs", children=()), items=())
+        state = State(
+            preview=view,
+            anchor=1,
+            article_rectangle=(3, 4, 0, 0),
+            read=frozenset({1}),
+            reading=True,
+            scroll=2,
+            scroll_end=3,
+            message="dogs",
+        )
+        self.assertEqual(state.update(), state)
+        self.assertEqual(
+            state.update(
+                preview=None,
+                anchor=None,
+                article_rectangle=None,
+                read=frozenset(),
+                reading=False,
+                scroll=0,
+                scroll_end=0,
+                message="",
+            ),
+            State(message=""),
+        )
+
+    def test_uppercase_v_selects_from_the_top_through_the_cursor(self) -> None:
+        items = tuple(entry(i) for i in range(4))
+        state = initialize(Folder(title="Dogs", children=items))
+        for key in "jjV":
+            state = update(state, action=resolve(ord(key), prefix=False))
+        self.assertEqual(state.stack[-1].cursor, 2)
+        self.assertEqual(selection(state), range(3))
+        self.assertEqual(update(state, action=Action.TOGGLE_READ).read, {0, 1, 2})
+
     def test_unbound_key_cancels_pending_prefix(self) -> None:
         action = Action.IGNORE
         resolved = []
@@ -50,9 +86,12 @@ class StateTests(TestCase):
         state = State(read=frozenset({1, 2, 4}))
         items = (entry(1), entry(2), replace(entry(3), status="read"))
         self.assertEqual(
-            apply_entry_statuses(state, items=items, pending={1}).read, {1, 3, 4}
+            state.update(statuses=entry_statuses(items, pending={1})).read, {1, 3, 4}
         )
-        self.assertEqual(apply_entry_statuses(state, items=items).read, {3, 4})
+        self.assertEqual(
+            state.update(statuses=entry_statuses(items, pending=frozenset())).read,
+            {3, 4},
+        )
 
     def test_enter_toggles_article_reading_without_losing_position(self) -> None:
         for key in (ord("\n"), ord("\r"), KEY_ENTER):
@@ -168,7 +207,7 @@ class StateTests(TestCase):
 
     def test_load_result_updates_retained_view_and_rejects_obsolete_token(self) -> None:
         folder = Folder(title="Dogs", children=None)
-        view = View(folder=folder, items=(), more=True, loading=True)
+        view = View(folder=folder, items=(), more=True)
         for preview in (None, view):
             with self.subTest(preview=preview):
                 state = State(stack=(view,), preview=preview)
@@ -176,12 +215,10 @@ class StateTests(TestCase):
                     state, items=(entry(1),), token=view.token, page_size=10
                 )
                 self.assertIs(result.preview, result.stack[-1] if preview else None)
-                self.assertFalse(result.stack[-1].loading)
                 self.assertEqual(result.stack[-1].items, (entry(1),))
                 failed = fail_load(state, token=view.token, message="offline")
                 self.assertIs(failed.preview, failed.stack[-1] if preview else None)
                 self.assertFalse(failed.stack[-1].more)
-                self.assertFalse(failed.stack[-1].loading)
                 self.assertEqual(failed.message, "offline")
                 self.assertEqual(
                     append_page(state, items=(entry(1),), token=object(), page_size=10),

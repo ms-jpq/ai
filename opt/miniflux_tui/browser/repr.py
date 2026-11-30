@@ -50,13 +50,12 @@ def _fit_view(view: View, *, height: int, margin: int) -> View:
 
 
 def _fit(
-    state: State, *, height: int, scrolloff: int, article_height: int | None = None
+    state: State, *, height: int, scrolloff: int, article_height: int | None
 ) -> State:
     margin = min(max(0, scrolloff), (height - 1) // 2)
 
     scroll_end = max(0, (article_height or 0) - height)
-    return replace(
-        state,
+    return state.update(
         stack=tuple(
             _fit_view(view, height=height, margin=margin) for view in state.stack
         ),
@@ -74,12 +73,13 @@ def _listing(
     *,
     read: frozenset[int],
     height: int,
-    selected_style: Style | None = None,
-    loading: bool = False,
-    marked: range = range(0),
+    selected_style: Style | None,
+    placeholders: bool,
+    loading: bool,
+    marked: range,
 ) -> Iterator[Row]:
-    placeholder = spinner.frame() if view.loading else "…"
-    items = chain(view.items, repeat(None, height if loading else 0))
+    placeholder = spinner.frame() if loading else "…"
+    items = chain(view.items, repeat(None, height if placeholders else 0))
     offset = view.offset if selected_style is not None else 0
     for index, item in enumerate(islice(items, offset, None), start=offset):
         style = (selected_style or NORMAL) if index == view.cursor else NORMAL
@@ -98,7 +98,9 @@ def _listing(
         yield ((text, style),)
 
 
-def _listings(state: State, *, height: int) -> Iterator[Iterable[Row]]:
+def _listings(
+    state: State, *, height: int, loading: frozenset[object]
+) -> Iterator[Iterable[Row]]:
     current = state.stack[-1]
     for view in state.stack[-2:]:
         active = view is current
@@ -107,7 +109,8 @@ def _listings(state: State, *, height: int) -> Iterator[Iterable[Row]]:
             read=state.read,
             height=height,
             selected_style=Style(A_REVERSE if active else A_BOLD),
-            loading=active and view.more,
+            placeholders=active and view.more,
+            loading=view.token in loading,
             marked=selection(state) if active else range(0),
         )
 
@@ -159,6 +162,7 @@ def render(
     *,
     state: State,
     rectangles: tuple[Rectangle, ...] | None = None,
+    loading: frozenset[object] = frozenset(),
     **display: Unpack[DisplayOptions],
 ) -> tuple[State, int]:
     if rectangles is None:
@@ -205,11 +209,16 @@ def render(
             folder_view,
             read=state.read,
             height=rows,
-            loading=folder_view.more,
+            placeholders=folder_view.more,
+            loading=folder_view.token in loading,
+            selected_style=None,
+            marked=range(0),
         )
     else:
-        text = spinner.frame() if view.loading else "∅"
-        preview = (((text, Style(A_DIM) if view.loading else NORMAL),),)
+        indicator = (
+            (spinner.frame(), Style(A_DIM)) if view.token in loading else ("∅", NORMAL)
+        )
+        preview = ((indicator,),)
 
     article_rectangle = rectangles[-2] if article_rows is not None else None
     if (
@@ -224,9 +233,9 @@ def render(
         ansi_last_column=article_rows is not None,
         contents=(
             header,
-            *(() if state.reading else _listings(state, height=rows)),
+            *(() if state.reading else _listings(state, height=rows, loading=loading)),
             preview,
             footer,
         ),
     )
-    return replace(state, article_rectangle=article_rectangle), rows
+    return state.update(article_rectangle=article_rectangle), rows

@@ -161,8 +161,8 @@ def draw(
     *,
     rectangles: Sequence[Rectangle],
     contents: Iterable[Iterable[Row]],
-    ansi_last_column: bool = False,
-    footer_right: str = "",
+    ansi_last_column: bool,
+    footer_right: str,
 ) -> None:
     screen.erase()
     for rows, span, y, x in rectangles[1:-2]:

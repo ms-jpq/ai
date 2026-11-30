@@ -7,7 +7,7 @@ from ..api import endpoints
 from ..api.client import Client
 from ..api.data import Category, Entry, Feed, Status
 from .catalog import Folder, Item, folder
-from .state import State, View, set_view
+from .state import State, View, entry_statuses
 
 
 async def fetch(view: View, *, connection: Client, page_size: int) -> tuple[Item, ...]:
@@ -42,23 +42,8 @@ def next_page(view: View, *, page_size: int) -> bool:
     return (
         view.folder.source is not None
         and view.more
-        and not view.loading
         and view.cursor + page_size > len(view.items)
     )
-
-
-def cancel_loads(state: State, *, tokens: Set[object]) -> State:
-    return replace(
-        state,
-        stack=tuple(
-            replace(view, loading=False) if view.token in tokens else view
-            for view in state.stack
-        ),
-    )
-
-
-def start_load(state: State, *, view: View) -> State:
-    return set_view(state, view=replace(view, loading=True))
 
 
 def schedule(
@@ -68,19 +53,17 @@ def schedule(
     loading: dict[object, Task[None]],
     load: Callable[[View], Coroutine[Any, Any, None]],
     spawn: Callable[[Coroutine[Any, Any, None]], Task[None]],
-) -> State:
+) -> None:
     current = state.stack[-1]
     visible = (current, state.preview) if state.preview is not None else (current,)
-    if hidden := loading.keys() - {view.token for view in visible}:
-        for token in hidden:
-            loading.pop(token).cancel()
-        state = cancel_loads(state, tokens=hidden)
+    for token in loading.keys() - {view.token for view in visible}:
+        loading.pop(token).cancel()
+    for token in [token for token, task in loading.items() if task.done()]:
+        del loading[token]
 
     for view in (current,) if state.reading else visible:
-        if next_page(view, page_size=rows):
-            state = start_load(state, view=view)
+        if view.token not in loading and next_page(view, page_size=rows):
             loading[view.token] = spawn(load(view))
-    return state
 
 
 def _view(state: State, *, token: object) -> View | None:
@@ -95,19 +78,26 @@ def _view(state: State, *, token: object) -> View | None:
 
 
 def fail_load(state: State, *, token: object, message: str) -> State:
-    if (view := _view(state, token=token)) is not None:
-        state = set_view(state, view=replace(view, more=False, loading=False))
-    return replace(state, message=message)
+    view = _view(state, token=token)
+    return state.update(
+        view=replace(view, more=False) if view else None, message=message
+    )
 
 
 def append_page(
-    state: State, *, items: tuple[Item, ...], token: object, page_size: int
+    state: State,
+    *,
+    items: tuple[Item, ...],
+    token: object,
+    page_size: int,
+    pending: Set[int] = frozenset(),
 ) -> State:
     view = _view(state, token=token)
     if view is None:
         return state
-    return replace(
-        set_view(state, view=extend_view(view, items=items, page_size=page_size)),
+    return state.update(
+        view=extend_view(view, items=items, page_size=page_size),
+        statuses=entry_statuses(items, pending=pending),
         message="",
     )
 
@@ -120,5 +110,4 @@ def extend_view(view: View, *, items: tuple[Item, ...], page_size: int) -> View:
         items=entries,
         cursor=view.cursor if more else min(view.cursor, max(0, len(entries) - 1)),
         more=more,
-        loading=False,
     )
